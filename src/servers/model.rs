@@ -1,0 +1,41 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+
+/// Database and API representation of a managed game server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameServer {
+    pub id: i64,
+    pub uuid: String,
+    pub name: String,
+    pub template_id: String,
+    pub container_id: Option<String>,
+    pub status: String,
+    pub port: u16,
+    pub memory_mb: u64,
+    pub cpu_shares: u32,
+    pub environment: serde_json::Value,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Request payload to deploy a new game server container.
+#[derive(Debug, Deserialize)]
+pub struct CreateServerRequest {
+    pub name: String,
+    pub template_id: String,
+    pub port: Option<u16>,
+    pub memory_mb: Option<u64>,
+    pub cpu_shares: Option<u32>,
+    pub environment: Option<HashMap<String, String>>,
+}
+
+/// Server view with real-time Docker operational metrics.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GameServerDetailed {
+    #[serde(flatten)]
+    pub server: GameServer,
+    pub docker_status: Option<String>,
+    pub running: bool,
+    pub is_emulated: bool,
+    pub emulation_layer: Option<String>,
+}

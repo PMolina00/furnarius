@@ -1,0 +1,45 @@
+id: "valheim"
+name: "Valheim Dedicated Server"
+description: "A brutal exploration and survival game for 1-10 players set in a procedurally-generated purgatory."
+category: "Survival"
+architecture_native: "x86_64"
+images:
+  amd64: "ghcr.io/lloesche/valheim-server:latest"
+  arm64: "ghcr.io/lloesche/valheim-server:latest"
+emulation:
+  required_on_arm64: true
+  layer: "fex-emu"
+  tso_enabled: false
+  rootfs_path: "/var/lib/hornero/rootfs/ubuntu-x86_64"
+ports:
+  - port: 2456
+    protocol: "udp"
+    description: "Main game port"
+  - port: 2457
+    protocol: "udp"
+    description: "Steam query port"
+environment:
+  SERVER_NAME:
+    default: "My Valheim Server"
+    description: "Public name shown in server browser"
+    required: true
+  WORLD_NAME:
+    default: "Dedicated"
+    description: "World save file identifier"
+    required: true
+  SERVER_PASS:
+    default: "secret123"
+    description: "Server password (minimum 5 characters)"
+    required: true
+install:
+  tool: "steamcmd"
+  app_id: 896660
+  commands:
+    - "app_update 896660 validate"
+resources:
+  default_memory_mb: 4096
+  min_memory_mb: 2048
+  cpu_shares: 2048
+log_parser:
+  ready_pattern: "Game server connected"
+  crash_pattern: "CrashHandler"

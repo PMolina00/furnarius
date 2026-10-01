@@ -1,0 +1,42 @@
+name: ✨ Propuesta / Feature request
+description: Sugiere una mejora o funcionalidad nueva. / Suggest an improvement or new feature.
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema / Problem
+      description: Qué necesidad o problema resolvería. / What need or problem it would solve.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Propuesta / Proposal
+      description: Cómo te imaginas la solución. / How you imagine the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas / Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Área / Area
+      options:
+        - Panel web (UI)
+        - Backend / API
+        - Docker y contenedores / Docker & containers
+        - Plantillas de juegos / Game templates
+        - Instalación y releases / Installation & releases
+        - Seguridad / Security
+        - Documentación / Docs
+    validations:
+      required: true
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribución / Contribution
+      options:
+        - label: Me gustaría implementarlo yo (después de acordar el enfoque). / I would like to implement it (after agreeing on the approach).

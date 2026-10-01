@@ -1,0 +1,102 @@
+import {
+  CreateServerPayload,
+  GameServer,
+  GameTemplate,
+  HealthInfo,
+  LoginResponse,
+  ResolvedTemplateView,
+  SystemInfo,
+  UserInfo,
+} from './types';
+
+const TOKEN_KEY = 'hornero_auth_token';
+
+export const getStoredToken = (): string | null => {
+  return localStorage.getItem(TOKEN_KEY);
+};
+
+export const setStoredToken = (token: string | null): void => {
+  if (token) {
+    localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_KEY);
+  }
+};
+
+async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(options.headers || {});
+
+  headers.set('Content-Type', 'application/json');
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const response = await fetch(path, {
+    ...options,
+    headers,
+  });
+
+  if (response.status === 401) {
+    setStoredToken(null);
+  }
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({ error: response.statusText }));
+    throw new Error(errorData.error || `HTTP error ${response.status}`);
+  }
+
+  return response.json();
+}
+
+export const api = {
+  // System & Health
+  getSystemInfo: () => request<SystemInfo>('/api/system'),
+  getHealth: () => request<HealthInfo>('/api/health'),
+
+  // Auth
+  login: (credentials: { username: string; password: string }) =>
+    request<LoginResponse>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(credentials),
+    }),
+  getMe: () => request<UserInfo>('/api/auth/me'),
+
+  // Templates
+  getTemplates: () => request<GameTemplate[]>('/api/templates'),
+  getTemplate: (id: string) => request<ResolvedTemplateView>(`/api/templates/${id}`),
+
+  // Servers
+  getServers: () => request<GameServer[]>('/api/servers'),
+  getServer: (uuid: string) => request<GameServer>(`/api/servers/${uuid}`),
+  createServer: (payload: CreateServerPayload) =>
+    request<GameServer>('/api/servers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  startServer: (uuid: string) =>
+    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/start`, { method: 'POST' }),
+  stopServer: (uuid: string) =>
+    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/stop`, { method: 'POST' }),
+  restartServer: (uuid: string) =>
+    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/restart`, { method: 'POST' }),
+  deleteServer: (uuid: string) =>
+    request<{ success: boolean; deleted: string }>(`/api/servers/${uuid}`, { method: 'DELETE' }),
+
+  // User Management
+  getUsers: () => request<import('./types').UserListItem[]>('/api/users'),
+  createUser: (payload: { username: string; password: string; role: string }) =>
+    request<import('./types').UserListItem>('/api/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  changePassword: (userId: number, payload: { current_password?: string; new_password: string }) =>
+    request<{ success: boolean; message: string }>(`/api/users/${userId}/password`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteUser: (userId: number) =>
+    request<{ success: boolean; message: string }>(`/api/users/${userId}`, {
+      method: 'DELETE',
+    }),
+};

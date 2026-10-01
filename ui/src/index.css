@@ -1,0 +1,68 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Tokens are stored as RGB channels so Tailwind opacity modifiers (bg-ok/10) keep working. */
+:root {
+  --canvas: 11 13 16;
+  --sunken: 14 16 20;
+  --surface: 18 21 26;
+  --raised: 25 29 36;
+  --console: 7 8 10;
+  --line: 37 42 51;
+  --line-soft: 30 35 43;
+  --fg: 236 238 241;
+  --fg-2: 195 200 208;
+  --muted: 138 147 160;
+  --accent: 255 122 61;
+  --accent-ink: 26 13 5;
+  --ok: 61 214 140;
+  --info: 90 176 255;
+  --warn: 242 193 78;
+  --err: 242 107 107;
+  --idle: 154 163 175;
+  color-scheme: dark;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas font-sans text-fg antialiased;
+  }
+
+  ::selection {
+    @apply bg-accent text-accent-ink;
+  }
+
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent/60;
+  }
+}
+
+@layer components {
+  .icon {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgb(var(--line));
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--muted) / 0.5);
+}

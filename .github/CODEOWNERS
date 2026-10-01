@@ -1,0 +1,13 @@
+# Every change requires review from the maintainer.
+*                   @PMolina00
+
+# Sensitive paths, listed explicitly so the intent is clear.
+/rules.md           @PMolina00
+/AGENTS.md          @PMolina00
+/CLAUDE.md          @PMolina00
+/SECURITY.md        @PMolina00
+/LICENSE            @PMolina00
+/NOTICE             @PMolina00
+/.github/           @PMolina00
+/src/auth/          @PMolina00
+/templates/         @PMolina00

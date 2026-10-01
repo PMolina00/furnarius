@@ -1,0 +1,67 @@
+name: 🐛 Reporte de bug / Bug report
+description: Algo no funciona como debería. / Something does not work as expected.
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **¿Es una vulnerabilidad de seguridad? No la publiques aquí:** usa la pestaña *Security → Report a vulnerability* (ver `SECURITY.md`).
+        **Is it a security vulnerability? Do not post it here:** use *Security → Report a vulnerability* (see `SECURITY.md`).
+  - type: textarea
+    id: description
+    attributes:
+      label: Descripción / Description
+      description: Qué pasa y qué esperabas que pasara. / What happens and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo / Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versión o commit / Version or commit
+      placeholder: v0.1.0 / a139eda
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Arquitectura del host / Host architecture
+      options:
+        - x86_64
+        - aarch64 / ARM64
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Sistema operativo y versión de Docker / OS and Docker version
+      placeholder: Ubuntu 24.04, Docker 27.3.1
+  - type: input
+    id: template
+    attributes:
+      label: Plantilla de juego (si aplica) / Game template (if any)
+      placeholder: valheim
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs relevantes / Relevant logs
+      description: Quita contraseñas, tokens e IPs antes de pegar. / Remove passwords, tokens and IPs before pasting.
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Verificaciones / Checks
+      options:
+        - label: Busqué issues existentes y no encontré uno igual. / I searched existing issues and found no duplicate.
+          required: true
+        - label: Reproduje el problema yo mismo (no es una suposición de una herramienta de IA). / I reproduced the problem myself (it is not an AI tool's guess).
+          required: true

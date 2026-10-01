@@ -1,0 +1,46 @@
+name: PR checks
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    name: DCO sign-off
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Every commit has a Signed-off-by trailer
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for commit in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            if ! git log -1 --format=%B "$commit" | grep -qE '^Signed-off-by: .+ <.+>$'; then
+              echo "::error::Commit $(git log -1 --format='%h %s' "$commit") is missing 'Signed-off-by'. Use 'git commit -s' (see README → Licencia de las contribuciones)."
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+  ai-disclosure:
+    name: AI usage declared
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Exactly one AI-usage level is ticked in the PR description
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          ticked=$(printf '%s\n' "$PR_BODY" | grep -cE '^- \[[xX]\] \*\*(Ninguno|Asistido|Generado) /' || true)
+          if [ "$ticked" -ne 1 ]; then
+            echo "::error::Tick exactly one option in the 'Uso de IA / AI usage' section of the PR template (found $ticked). See rules.md §6."
+            exit 1
+          fi

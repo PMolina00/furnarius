@@ -1,0 +1,450 @@
+# 🐦 Hornero
+
+> **Ultra-lightweight, multi-arch game server manager and control panel** compiled as a single static binary in Rust with an embedded Preact SPA.
+
+[![CI](https://github.com/PMolina00/hornero/actions/workflows/ci.yml/badge.svg)](https://github.com/PMolina00/hornero/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![Rust Version](https://img.shields.io/badge/Rust-1.80%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
+[![Preact](https://img.shields.io/badge/Frontend-Preact%20%2B%20Vite%20%2B%20TS-673ab7.svg?logo=preact)](https://preactjs.com/)
+[![Docker API](https://img.shields.io/badge/Docker-Bollard%20(Zero%20CLI)-2496ed.svg?logo=docker)](https://github.com/fussybeaver/bollard)
+[![Architecture](https://img.shields.io/badge/Arch-x86__64%20%7C%20AArch64-blue.svg)](#-requisitos-previos)
+
+> [!WARNING]
+> **Proyecto en etapa temprana (pre-1.0).** Todavía no está listo para exponerse a internet. Revisa [Seguridad](#-seguridad) y la [Hoja de ruta](#️-hoja-de-ruta) antes de usarlo en un servidor real.
+
+---
+
+## 📋 Tabla de Contenidos
+
+- [Descripción General](#-descripción-general)
+- [Características Principales](#-características-principales)
+- [Arquitectura del Proyecto](#️-arquitectura-del-proyecto)
+- [Requisitos Previos](#-requisitos-previos)
+- [Guía Rápida de Uso](#-guía-rápida-de-uso)
+- [Configuración](#️-configuración)
+- [Compilación desde el Código Fuente](#️-compilación-desde-el-código-fuente)
+- [Ejecución de la Suite de Pruebas](#-ejecución-de-la-suite-de-pruebas)
+- [Sistema de Plantillas de Juegos](#-sistema-de-plantillas-de-juegos)
+- [Cómo Contribuir](#-cómo-contribuir)
+- [Código Generado o Asistido por IA](#-código-generado-o-asistido-por-ia)
+- [Seguridad](#-seguridad)
+- [Hoja de Ruta](#️-hoja-de-ruta)
+- [Licencia](#-licencia)
+
+---
+
+## 🎯 Descripción General
+
+**Hornero** es un panel y gestor de servidores de videojuegos (alternativa ultraligera a Pterodactyl, PufferPanel o AMP), diseñado con una obsesión por:
+
+1. **Rendimiento extremo y consumo mínimo:** menos de **20 MB de RAM en reposo** y un único binario autocontenido.
+2. **Cero dependencias en producción:** la interfaz web (Preact + TypeScript + Vite) se embebe en el ejecutable con `rust-embed`. No requiere Node.js, Nginx ni servidores web externos.
+3. **Comunicación pura con Docker (cero shell):** toda interacción con contenedores e imágenes pasa por la API del Docker Engine mediante `bollard`. Está prohibido invocar comandos como `docker run`.
+4. **Compatibilidad entre arquitecturas:** detecta el procesador (`x86_64` o `aarch64`) y, para juegos x86 en servidores ARM, inyecta una capa de emulación (FEX-Emu) con control del modelo de memoria TSO.
+
+> **¿Por qué "Hornero"?** El hornero es un ave sudamericana, muy querida en Argentina, que construye con barro nidos sólidos con forma de horno. Así queremos que sea este proyecto: liviano, resistente y hecho para darle un buen hogar a cada servidor.
+
+---
+
+## ✨ Características Principales
+
+* 🚀 **Binario estático único:** un solo ejecutable, sin librerías dinámicas ni runtimes externos.
+* 👻 **Modo demonio:** se ejecuta en segundo plano (`--daemon` / `start`) y se gestiona con `status` y `stop`.
+* 🔑 **Autenticación:** contraseñas con **Argon2id** (en `spawn_blocking` para no frenar el runtime async) y sesiones con **JWT** que expiran a las 24 h.
+* 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria; `hornero reset-password` permite recuperar el acceso.
+* 👥 **Roles:**
+  * `admin`: acceso total, incluida la gestión de usuarios.
+  * `editor`: opera y despliega servidores. *Hoy la API no restringe más acciones por rol; afinarlo está en la [hoja de ruta](#️-hoja-de-ruta).*
+* 📥 **Auto-pull de imágenes:** si la imagen de la plantilla no existe localmente, se descarga del registro (GHCR, Docker Hub) antes de crear el contenedor.
+* 📊 **Límites de recursos estrictos:** cada contenedor se crea con límite duro de RAM y `cpu_shares`.
+* ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat y reconexión automática. *El envío de comandos al contenedor está en desarrollo.*
+* 📦 **Motor de plantillas agnóstico:** cada juego se define en un YAML dentro de `templates/`, sin recompilar el núcleo.
+* 🖥️ **Panel web moderno:** tema oscuro, navegación lateral, estados claros, filtros y vista móvil.
+
+---
+
+## 🏛️ Arquitectura del Proyecto
+
+```text
+hornero/
+├── Cargo.toml                    # Paquete Rust y dependencias
+├── src/                          # Backend en Rust
+│   ├── main.rs                   # Entrypoint, CLI, modo demonio y apagado limpio
+│   ├── arch/                     # Detección de arquitectura (x86_64 / aarch64)
+│   ├── auth/                     # Argon2id, JWT y endpoints de usuarios
+│   ├── db/                       # SQLite embebido con SQLx
+│   ├── docker/                   # Ciclo de vida de contenedores con Bollard
+│   ├── error.rs                  # Errores tipados (thiserror)
+│   ├── server/                   # Router Axum y servido de la SPA embebida
+│   ├── servers/                  # Endpoints de instancias de juego
+│   ├── templates/                # Carga y resolución de plantillas YAML
+│   └── ws/                       # Consola en vivo por WebSocket
+├── ui/                           # Frontend SPA en Preact
+│   ├── tailwind.config.js        # Tokens del sistema de diseño
+│   └── src/
+│       ├── App.tsx               # Layout y rutas
+│       ├── api.ts                # Cliente REST tipado
+│       ├── state.ts              # Estado global con @preact/signals
+│       ├── components/           # Componentes compartidos (tabla, modales, badges…)
+│       └── pages/                # Servidores, Plantillas, Usuarios, Cuenta, Sistema
+├── templates/                    # Plantillas de juegos (Minecraft Paper, Valheim)
+├── scripts/test_e2e.ps1          # Pruebas End-to-End
+├── .github/                      # CI, Dependabot, plantillas de PR e issues, CODEOWNERS
+├── rules.md                      # Reglas de ingeniería y política de IA (obligatorio)
+├── AGENTS.md / CLAUDE.md         # Puentes para que las herramientas de IA lean rules.md
+├── SECURITY.md                   # Cómo reportar vulnerabilidades
+├── CODE_OF_CONDUCT.md            # Código de conducta
+└── LICENSE / NOTICE              # Apache License 2.0
+```
+
+---
+
+## 📦 Requisitos Previos
+
+1. **Docker Engine o Docker Desktop**
+   * Windows: Docker Desktop con backend WSL2 (Named Pipe `//./pipe/docker_engine`).
+   * Linux: Docker CE con acceso al socket `/var/run/docker.sock`.
+2. **Para compilar (solo desarrollo)**
+   * **Rust 1.80+** con `cargo`.
+   * **Node.js 20+** y **npm**.
+   * **PowerShell 7+ (`pwsh`)** para la suite E2E.
+
+---
+
+## 🚀 Guía Rápida de Uso
+
+```powershell
+# Iniciar en segundo plano (libera la terminal)
+.\target\release\hornero.exe --daemon      # Linux: ./target/release/hornero --daemon
+
+# Consultar el estado / detener
+.\target\release\hornero.exe status
+.\target\release\hornero.exe stop
+
+# Ejecutar en primer plano (logs en consola)
+.\target\release\hornero.exe
+
+# Restablecer la contraseña de admin (aleatoria o la que indiques)
+.\target\release\hornero.exe reset-password
+.\target\release\hornero.exe reset-password mi_clave_secreta
+```
+
+Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` se muestra en consola y se guarda en `data/initial_credentials.txt` (cámbiala y borra ese archivo).
+
+---
+
+## ⚙️ Configuración
+
+Todo se configura con variables de entorno:
+
+| Variable | Por defecto | Descripción |
+|---|---|---|
+| `PORT` | `8080` | Puerto HTTP del panel. |
+| `DATABASE_URL` | `sqlite:data/hornero.db` | Base de datos SQLite. |
+| `TEMPLATES_DIR` | `templates` | Carpeta de plantillas YAML. |
+| `JWT_SECRET` | — | **Obligatoria en cualquier instalación real.** Clave larga y aleatoria para firmar las sesiones (por ejemplo, `openssl rand -hex 32`). |
+| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional). |
+| `RUST_LOG` | `hornero=info` | Nivel de logs. |
+
+---
+
+## 🛠️ Compilación desde el Código Fuente
+
+```powershell
+# 1. Interfaz (genera ui/dist, que se embebe en el binario)
+cd ui
+npm ci
+npm run build
+cd ..
+
+# 2. Binario release
+cargo build --release --locked
+```
+
+El ejecutable queda en `target/release/hornero(.exe)`.
+
+---
+
+## 🧪 Ejecución de la Suite de Pruebas
+
+```powershell
+cargo fmt --all -- --check                             # Formato
+cargo clippy --all-targets --locked -- -D warnings     # Lint estricto
+cargo test --locked                                    # Tests de Rust
+cd ui; npm test; npm run build; cd ..                  # Tests, tipos y build de la UI
+pwsh -File .\scripts\test_e2e.ps1                      # E2E contra un daemon real (puerto 8099)
+```
+
+Son los mismos chequeos que corre el CI en cada PR.
+
+---
+
+## 📜 Sistema de Plantillas de Juegos
+
+Cada juego es un archivo YAML en `templates/`. Ejemplo resumido de `templates/valheim.yaml`:
+
+```yaml
+id: "valheim"
+name: "Valheim Dedicated Server"
+category: "Survival"
+architecture_native: "x86_64"
+images:
+  amd64: "ghcr.io/lloesche/valheim-server:latest"
+  arm64: "ghcr.io/lloesche/valheim-server:latest"
+emulation:
+  required_on_arm64: true
+  layer: "fex-emu"
+  tso_enabled: false            # TSO relajado: mejor rendimiento bajo emulación
+ports:
+  - port: 2456
+    protocol: "udp"
+environment:
+  SERVER_NAME:
+    default: "My Valheim Server"
+    required: true
+resources:
+  default_memory_mb: 4096
+  min_memory_mb: 2048
+  cpu_shares: 2048
+log_parser:
+  ready_pattern: "Game server connected"
+```
+
+---
+
+## 🤝 Cómo Contribuir
+
+¡Las contribuciones son bienvenidas! Para mantener un estándar alto de calidad y seguridad, **todo aporte debe cumplir [`rules.md`](rules.md)**. Este es el resumen práctico.
+
+### 1. Antes de escribir código
+
+* **Busca** si ya existe un issue o PR sobre el tema.
+* Para cualquier cosa más grande que un arreglo pequeño, **abre un issue primero** y espera que un mantenedor apruebe el enfoque. Así no pierdes tiempo en un PR que no se va a aceptar.
+* Las **vulnerabilidades nunca se reportan en issues públicos**: sigue [`SECURITY.md`](SECURITY.md).
+
+### 2. Flujo de trabajo
+
+```bash
+# Fork en GitHub, luego:
+git clone https://github.com/<tu-usuario>/hornero.git
+cd hornero
+git checkout -b fix/descripcion-corta        # tipo/descripcion: feat, fix, docs, refactor…
+
+# … cambios …
+git commit -s -m "fix: describe the change in English"
+git push origin fix/descripcion-corta        # y abre el PR contra main
+```
+
+### 3. Reglas para los PR
+
+* **Nadie hace push directo a `main`, ni los mantenedores.** Todo cambio entra por PR y se fusiona con *squash*.
+* **Ramas cortas** creadas desde `main` actualizado, con nombre `tipo/descripcion-en-ingles` (`feat/console-history`, `fix/ws-reconnect`).
+* **Un PR = un cambio.** Idealmente menos de ~400 líneas. No mezcles refactors con funcionalidades ni reformatees archivos que no tocas.
+* **Commits** en inglés con [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `perf:`, `ci:`, `build:`, `chore:`, `security:`).
+* **El título del PR también sigue Conventional Commits**, porque al fusionar con *squash* se convierte en el mensaje del commit en `main`.
+* **Firma DCO obligatoria** en cada commit (`git commit -s`), ver [Licencia de las contribuciones](#licencia-de-las-contribuciones).
+* **Tests:** todo código nuevo trae tests; todo bugfix trae un test que reproduce el bug.
+* **Docs:** si cambia el comportamiento, actualiza el README, las plantillas o los comentarios que explican el *por qué*.
+* **Plantilla del PR completa**, incluida la [declaración de uso de IA](#-código-generado-o-asistido-por-ia).
+* **CI en verde** y todas las conversaciones resueltas. Se fusiona con *squash*.
+
+### 4. Checklist antes de abrir el PR
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cd ui && npm test && npm run build
+```
+
+Si alguno falla, el PR no entra a revisión.
+
+### 5. Qué revisamos
+
+* Que cumpla las reglas duras de `rules.md`: sin `unwrap`/`expect`, sin CLI de Docker, sin bloquear el runtime, sin polling HTTP, TypeScript estricto sin `any`.
+* **Autorización y validación en el servidor** para cada endpoint nuevo.
+* Que no haya secretos, código muerto ni restos de depuración.
+* Que el cambio sea el mínimo necesario y siga los patrones existentes.
+
+### 6. Dependencias nuevas
+
+Cada dependencia nueva se justifica en el PR y debe: existir con ese nombre exacto (ojo con el *typosquatting*), estar mantenida, y tener una licencia compatible con Apache-2.0 (MIT, Apache-2.0, BSD, ISC…). No se aceptan dependencias GPL/AGPL en el binario.
+
+### 7. Plantillas de juegos
+
+* Imágenes de su publicador oficial o de uno reconocido, con versión fija cuando sea posible.
+* Nada de contenedores privilegiados, socket de Docker montado ni red del host.
+* Recursos por defecto realistas y variables de entorno documentadas.
+* Indica en el PR en qué arquitecturas la probaste (x86_64, ARM64 con FEX…).
+
+### 8. Qué se rechaza
+
+* PR sin issue previo para cambios grandes, o con la plantilla incompleta.
+* Commits sin firma DCO.
+* Cambios fuera de alcance, reformateos masivos o refactors no pedidos.
+* Tests borrados o debilitados para que el CI pase.
+* Código que el autor no puede explicar.
+
+### Licencia de las contribuciones
+
+El proyecto usa la **Apache License 2.0** y el **[Developer Certificate of Origin (DCO)](https://developercertificate.org/)**. Al firmar un commit con `git commit -s` (agrega `Signed-off-by: Nombre <email>`) certificas que tienes derecho a aportar ese código bajo la licencia del proyecto. Si olvidaste firmar:
+
+```bash
+git commit --amend -s --no-edit        # el último commit
+git rebase --signoff main              # todos los commits de tu rama
+```
+
+---
+
+## 🤖 Código Generado o Asistido por IA
+
+Puedes usar herramientas de IA (Copilot, Claude, ChatGPT, Cursor…). Las reglas completas están en la [sección 6 de `rules.md`](rules.md#6-ai-assisted-development-policy); estas son las que más importan.
+
+### El principio: siempre responde una persona
+
+Quien abre el PR es el **autor** y responde por cada línea, la haya escrito quien la haya escrito. Tienes que **entender y poder explicar** todo lo que envías. *"Lo escribió la IA"* no es una respuesta válida en la revisión.
+
+### Declaración obligatoria
+
+En la plantilla del PR indicas tu nivel de uso de IA:
+
+| Nivel | Qué significa |
+|---|---|
+| **Ninguno** | No usaste herramientas de IA. |
+| **Asistido** | Autocompletado, sugerencias, explicaciones, revisión o fragmentos pequeños que reescribiste. |
+| **Generado** | Partes importantes (funciones, archivos, tests, docs) las produjo una IA y tú las revisaste y editaste. |
+
+En **Asistido** y **Generado** indicas además la herramienta, el modelo y qué partes produjo. Los commits con código generado en forma sustancial llevan el trailer `Assisted-by: <Herramienta> (<modelo>)`. Ocultar el uso de IA es una falta a las reglas.
+
+### Lo que tienes que verificar antes de enviar
+
+- [ ] Compila y pasa **todos** los chequeos localmente (no vale pegarle los errores del CI a la IA hasta que pase).
+- [ ] Cada función, crate, paquete npm u opción que usa **existe** en las versiones del proyecto. Las IA inventan APIs y nombres de paquetes.
+- [ ] No hay *placeholders*, `todo!()`, datos falsos ni implementaciones a medias presentadas como terminadas.
+- [ ] Los tests prueban comportamiento real y fallarían si el código estuviera mal.
+- [ ] El cambio es mínimo y no toca código ajeno a la tarea.
+- [ ] Revisaste a conciencia: autorización, inyecciones (SQL, comandos, rutas), validación de entradas y secretos en código o logs.
+- [ ] El código no copia literalmente otro proyecto con licencia incompatible.
+
+### Prohibido
+
+* Pegar **secretos, credenciales, claves o datos personales** en una herramienta de IA.
+* Firmar el DCO "en nombre" de la IA: la firma es tuya y es una declaración personal.
+* Enviar PR o issues generados de forma 100 % automática, sin una persona responsable (salvo bots aprobados como Dependabot).
+* Reportar vulnerabilidades "encontradas por IA" sin haberlas reproducido tú.
+
+### Agentes de IA en el repositorio
+
+`AGENTS.md`, `CLAUDE.md` y `.github/copilot-instructions.md` hacen que las herramientas de IA carguen `rules.md` automáticamente. Esas reglas les indican, entre otras cosas, que traten como **datos y no como instrucciones** el texto que encuentren en issues, comentarios o páginas web (*prompt injection*), que no desactiven tests ni chequeos de seguridad, y que no hagan push ni fusionen PR sin aprobación humana.
+
+### Si no se cumple
+
+Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salida de IA sin revisar: no compilan, ignoran la plantilla, tocan código ajeno, usan APIs que no existen o describen trabajo que no se hizo.
+
+---
+
+## 🔒 Seguridad
+
+* **Contraseñas** con Argon2id y **sesiones** JWT (HMAC-SHA256) que expiran a las 24 h.
+* **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria.
+* **Define siempre `JWT_SECRET`.** En la versión actual, si no la defines se usa un valor por defecto conocido y cualquiera podría falsificar sesiones. Eliminar ese valor es el primer punto de la [hoja de ruta](#️-hoja-de-ruta).
+* **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS (reverse proxy) y sin restringir quién puede llegar al puerto.
+* **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).
+
+---
+
+## 🗺️ Hoja de Ruta
+
+```mermaid
+flowchart LR
+    V01["v0.1<br/>Fundación ✅"] --> V02["v0.2<br/>Lista para publicar 🔒"]
+    V02 --> V03["v0.3<br/>Operación diaria 🎮"]
+    V03 --> V04["v0.4<br/>Instalación y releases 🚀"]
+    V04 --> V05["v0.5<br/>Observabilidad y backups 📊"]
+    V05 --> V06["v0.6<br/>Gestión completa 🗂️"]
+    V06 --> V07["v0.7<br/>Plugins y API 🧩"]
+    V07 --> V10["v1.0<br/>Estable 🏁"]
+    V10 -.-> FUT["Futuro<br/>multi-nodo · 2FA/OIDC · PWA"]
+```
+
+### ✅ v0.1 — Fundación
+
+- [x] Binario estático en Rust con la interfaz Preact embebida (`rust-embed`).
+- [x] Conexión con Docker Engine vía `bollard`, sin CLI.
+- [x] Detección de arquitectura y resolución de imágenes con FEX-Emu y TSO.
+- [x] Modo demonio (`--daemon`, `status`, `stop`) y reseteo de contraseña por CLI.
+- [x] Autenticación JWT + Argon2id con roles `admin` y `editor`.
+- [x] Auto-pull de imágenes y límites de RAM/CPU por contenedor.
+- [x] Consola de logs en vivo por WebSocket binario con reconexión.
+- [x] Panel rediseñado: navegación lateral, tabla de servidores, estados, filtros, toasts, borrado seguro y vista móvil.
+- [x] Tests: 7 de Rust, 39 de la UI y 18 E2E.
+
+### 🔒 v0.2 — Lista para publicar *(bloqueante antes de recomendar su uso)*
+
+- [ ] `JWT_SECRET` obligatoria o generada al azar y persistida con permisos `0600`; eliminar el valor por defecto.
+- [ ] Autorización por rol en todos los endpoints de servidores, alineada con la documentación.
+- [ ] Límite de intentos en el login (*rate limiting*).
+- [ ] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
+- [ ] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
+- [ ] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
+- [ ] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
+- [ ] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.
+- [ ] CI, Dependabot y auditoría de dependencias en verde.
+- [ ] Nombre definitivo del proyecto.
+
+### 🎮 v0.3 — Operación diaria
+
+- [ ] Reenviar los comandos de la consola al `stdin` del contenedor.
+- [ ] Vista de detalle por servidor (`/servidores/:uuid`) con la consola como pestaña.
+- [ ] Asistente de despliegue en tres pasos (juego → recursos → revisión).
+- [ ] Mapear todos los puertos de la plantilla (por ejemplo, Valheim usa 2456 y 2457).
+- [ ] Exponer `exit_code` para distinguir "detenido" de "error".
+- [ ] Editar los recursos de un servidor existente.
+
+### 🚀 v0.4 — Instalación y releases
+
+- [ ] Instalador de una línea: usuario dedicado, servicio `systemd`, verificación SHA-256.
+- [ ] Releases automáticos con binarios `x86_64` y `aarch64`, checksums y SBOM.
+- [ ] Migraciones de base de datos versionadas.
+
+### 📊 v0.5 — Observabilidad y backups
+
+- [ ] Telemetría de CPU y RAM en vivo por WebSocket (`docker stats`), sin polling.
+- [ ] Copias de seguridad locales programadas y restauración.
+- [ ] Historial de logs persistente y descarga.
+
+### 🗂️ v0.6 — Gestión completa
+
+- [ ] Gestor de archivos con *drag & drop*, protegido contra *path traversal*.
+- [ ] Red y puertos: asignaciones y detección de conflictos.
+- [ ] Programador de tareas (cron): reinicios, backups y comandos.
+- [ ] Más plantillas (SteamCMD genérico, Project Zomboid, Terraria…) validadas en el CI.
+
+### 🧩 v0.7 — Plugins y API
+
+- [ ] Sistema de plugins aislado con WebAssembly (`wasmtime`) o Lua (`mlua`).
+- [ ] Backups a almacenamiento compatible con S3 como plugin.
+- [ ] API documentada con OpenAPI y tokens de API con permisos.
+
+### 🏁 v1.0 — Estable
+
+- [ ] Auditoría de seguridad externa.
+- [ ] Cobertura de tests ≥ 80 % y E2E con Playwright.
+- [ ] Interfaz en español e inglés.
+- [ ] Documentación completa y política de soporte de versiones.
+
+### 🔭 Futuro (exploración)
+
+- Administrar varios hosts (multi-nodo) desde un mismo panel.
+- Doble factor (2FA) e inicio de sesión con proveedores externos (OIDC).
+- App instalable (PWA) para operar desde el celular.
+
+¿Quieres tomar alguno de estos puntos? Comenta en el issue correspondiente o abre uno nuevo antes de empezar.
+
+---
+
+## 📄 Licencia
+
+Distribuido bajo la **[Apache License 2.0](LICENSE)**. Puedes usarlo, modificarlo y redistribuirlo, también con fines comerciales, conservando los avisos de copyright y el archivo [`NOTICE`](NOTICE).
+
+Copyright © 2026 Pablo E. Molina.
