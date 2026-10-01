@@ -43,7 +43,7 @@ Si usaste IA / If you used AI:
 
 ## Checklist
 
-- [ ] Leí y cumplo [`rules.md`](https://github.com/PMolina00/GameServer/blob/main/rules.md) / I read and follow `rules.md`
+- [ ] Leí y cumplo [`rules.md`](https://github.com/PMolina00/hornero/blob/main/rules.md) / I read and follow `rules.md`
 - [ ] Todos mis commits están firmados (DCO, `git commit -s`) / All my commits are signed off
 - [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings` y `cargo test --locked` pasan / pass
 - [ ] `npm test` y `npm run build` (en `ui/`) pasan / pass
