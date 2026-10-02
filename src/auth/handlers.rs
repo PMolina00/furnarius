@@ -74,9 +74,7 @@ pub async fn login_handler(
         return Err(AppError::Auth("Invalid username or password".into()));
     }
 
-    let secret = std::env::var("JWT_SECRET")
-        .unwrap_or_else(|_| "gameserver_secret_key_change_in_production".to_string());
-    let token = generate_jwt(id, &username, &role, &secret)?;
+    let token = generate_jwt(id, &username, &role, &state.jwt_keys)?;
 
     Ok(Json(LoginResponse {
         success: true,

@@ -29,9 +29,7 @@ pub async fn server_console_ws_handler(
         AppError::Auth("Missing token query parameter for WebSocket authentication".into())
     })?;
 
-    let secret = std::env::var("JWT_SECRET")
-        .unwrap_or_else(|_| "gameserver_secret_key_change_in_production".to_string());
-    let claims = verify_jwt(&token, &secret)?;
+    let claims = verify_jwt(&token, &state.jwt_keys)?;
     info!(user = %claims.username, uuid = %uuid, "Authenticated WebSocket console session");
 
     // Fetch server container ID from database
