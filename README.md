@@ -142,7 +142,7 @@ Todo se configura con variables de entorno:
 | `PORT` | `8080` | Puerto HTTP del panel. |
 | `DATABASE_URL` | `sqlite:data/hornero.db` | Base de datos SQLite. |
 | `TEMPLATES_DIR` | `templates` | Carpeta de plantillas YAML. |
-| `JWT_SECRET` | — | **Obligatoria en cualquier instalación real.** Clave larga y aleatoria para firmar las sesiones (por ejemplo, `openssl rand -hex 32`). |
+| `JWT_SECRET` | generada | Clave para firmar las sesiones, de al menos 32 bytes (por ejemplo, `openssl rand -hex 32`). Si no la defines, en el primer inicio se genera una aleatoria y se guarda en `data/jwt_secret` (permisos `0600` en Linux; en Windows hereda los permisos de la carpeta `data/`). Si la defines con menos de 32 bytes, o si `data/jwt_secret` está vacío o dañado, Hornero no arranca. |
 | `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional). |
 | `RUST_LOG` | `hornero=info` | Nivel de logs. |
 
@@ -347,7 +347,7 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 
 * **Contraseñas** con Argon2id y **sesiones** JWT (HMAC-SHA256) que expiran a las 24 h.
 * **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria.
-* **Define siempre `JWT_SECRET`.** En la versión actual, si no la defines se usa un valor por defecto conocido y cualquiera podría falsificar sesiones. Eliminar ese valor es el primer punto de la [hoja de ruta](#️-hoja-de-ruta).
+* **Clave de sesiones sin valor por defecto:** se usa `JWT_SECRET` o, si no existe, una clave aleatoria guardada en `data/jwt_secret`. Ese archivo es sensible: no lo compartas ni lo subas a Git; borrarlo cierra todas las sesiones.
 * **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS (reverse proxy) y sin restringir quién puede llegar al puerto.
 * **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).
 
@@ -381,7 +381,7 @@ flowchart LR
 
 ### 🔒 v0.2 — Lista para publicar *(bloqueante antes de recomendar su uso)*
 
-- [ ] `JWT_SECRET` obligatoria o generada al azar y persistida con permisos `0600`; eliminar el valor por defecto.
+- [x] `JWT_SECRET` obligatoria o generada al azar y persistida con permisos `0600`; eliminar el valor por defecto.
 - [ ] Autorización por rol en todos los endpoints de servidores, alineada con la documentación.
 - [ ] Límite de intentos en el login (*rate limiting*).
 - [ ] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).

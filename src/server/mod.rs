@@ -12,6 +12,7 @@ use crate::auth::handlers::{
     change_password_handler, create_user_handler, delete_user_handler, list_users_handler,
     login_handler, me_handler,
 };
+use crate::auth::JwtKeys;
 use crate::db::DbPool;
 use crate::docker::DockerManager;
 use crate::servers::handlers::{
@@ -36,6 +37,7 @@ pub struct AppState {
     pub arch: HostArch,
     pub db: DbPool,
     pub templates: TemplateManager,
+    pub jwt_keys: JwtKeys,
 }
 
 /// Builds the Axum router with API endpoints and embedded SPA fallback.

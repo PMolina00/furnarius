@@ -37,6 +37,9 @@ pub enum AppError {
     #[error("System architecture unsupported: {0}")]
     UnsupportedArch(String),
 
+    #[error("Configuration error: {0}")]
+    Config(String),
+
     #[error("Internal server error: {0}")]
     Internal(String),
 }
@@ -66,6 +69,11 @@ impl IntoResponse for AppError {
                 (StatusCode::BAD_REQUEST, format!("Invalid Address: {err}"))
             }
             AppError::Internal(ref msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg.clone()),
+            // Generic on purpose: configuration details belong in the operator's logs, not in HTTP bodies.
+            AppError::Config(_) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Server configuration error".to_string(),
+            ),
         };
 
         let body = serde_json::json!({

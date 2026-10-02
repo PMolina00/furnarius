@@ -9,12 +9,14 @@ mod templates;
 mod ws;
 
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::arch::HostArch;
 use crate::auth::ensure_admin_user;
+use crate::auth::secret::{jwt_secret_from_env, load_or_create_jwt_keys, DEFAULT_SECRET_FILE};
 use crate::db::init_db;
 use crate::docker::DockerManager;
 use crate::error::AppError;
@@ -51,19 +53,29 @@ async fn main() -> Result<(), AppError> {
         "Detected CPU architecture"
     );
 
-    // 2. Initialize Embedded SQLite Database
+    // 2. Load JWT signing keys (mandatory secret, never a known default — rules.md §3.1)
+    let jwt_keys = tokio::task::spawn_blocking(|| {
+        jwt_secret_from_env().and_then(|env_secret| {
+            load_or_create_jwt_keys(env_secret, Path::new(DEFAULT_SECRET_FILE))
+        })
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("Spawn blocking error: {e}")))?
+    .inspect_err(|err| error!(error = %err, "Cannot start: invalid JWT secret configuration"))?;
+
+    // 3. Initialize Embedded SQLite Database
     let db_path =
         std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite:data/hornero.db".to_string());
     let db_pool = init_db(&db_path).await?;
 
-    // 3. Ensure Default Administrator Account exists
+    // 4. Ensure Default Administrator Account exists
     ensure_admin_user(&db_pool).await?;
 
-    // 4. Initialize Game Templates Engine
+    // 5. Initialize Game Templates Engine
     let templates_dir = std::env::var("TEMPLATES_DIR").unwrap_or_else(|_| "templates".to_string());
     let template_manager = TemplateManager::init(&templates_dir).await?;
 
-    // 5. Connect to Docker API directly (Zero Docker CLI invocations)
+    // 6. Connect to Docker API directly (Zero Docker CLI invocations)
     let docker_manager = match DockerManager::connect() {
         Ok(manager) => {
             match manager.check_health().await {
@@ -88,18 +100,19 @@ async fn main() -> Result<(), AppError> {
         }
     };
 
-    // 6. Build Shared Application State
+    // 7. Build Shared Application State
     let app_state = Arc::new(AppState {
         docker: docker_manager,
         arch: host_arch,
         db: db_pool,
         templates: template_manager,
+        jwt_keys,
     });
 
-    // 7. Configure Axum Router
+    // 8. Configure Axum Router
     let app = create_router(app_state);
 
-    // 8. Bind TCP listener with Graceful Shutdown
+    // 9. Bind TCP listener with Graceful Shutdown
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|p| p.parse().ok())

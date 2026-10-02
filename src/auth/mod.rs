@@ -1,17 +1,22 @@
 pub mod handlers;
+pub mod secret;
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use chrono::{Duration, Utc};
-use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{decode, encode, Header, Validation};
 use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 use tracing::info;
 
 use crate::db::DbPool;
 use crate::error::AppError;
+use crate::server::AppState;
+
+pub use secret::JwtKeys;
 
 /// JWT Claims payload.
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -26,13 +31,13 @@ pub struct Claims {
 #[derive(Debug, Clone)]
 pub struct AuthUser(pub Claims);
 
-impl<S> FromRequestParts<S> for AuthUser
-where
-    S: Send + Sync,
-{
+impl FromRequestParts<Arc<AppState>> for AuthUser {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
         let auth_header = parts
             .headers
             .get(axum::http::header::AUTHORIZATION)
@@ -43,9 +48,7 @@ where
             AppError::Auth("Invalid Authorization header format. Expected 'Bearer <token>'".into())
         })?;
 
-        let secret = std::env::var("JWT_SECRET")
-            .unwrap_or_else(|_| "gameserver_secret_key_change_in_production".to_string());
-        let claims = verify_jwt(token, &secret)?;
+        let claims = verify_jwt(token, &state.jwt_keys)?;
 
         Ok(AuthUser(claims))
     }
@@ -56,7 +59,7 @@ pub fn generate_jwt(
     user_id: i64,
     username: &str,
     role: &str,
-    secret: &str,
+    keys: &JwtKeys,
 ) -> Result<String, AppError> {
     let expiration = Utc::now()
         .checked_add_signed(Duration::hours(24))
@@ -70,22 +73,14 @@ pub fn generate_jwt(
         exp: expiration,
     };
 
-    let token = encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )?;
+    let token = encode(&Header::default(), &claims, keys.encoding_key())?;
 
     Ok(token)
 }
 
 /// Decodes and verifies a JWT token.
-pub fn verify_jwt(token: &str, secret: &str) -> Result<Claims, AppError> {
-    let token_data = decode::<Claims>(
-        token,
-        &DecodingKey::from_secret(secret.as_bytes()),
-        &Validation::default(),
-    )?;
+pub fn verify_jwt(token: &str, keys: &JwtKeys) -> Result<Claims, AppError> {
+    let token_data = decode::<Claims>(token, keys.decoding_key(), &Validation::default())?;
 
     Ok(token_data.claims)
 }
@@ -198,15 +193,15 @@ mod tests {
 
     #[test]
     fn test_jwt_generation_and_validation() {
-        let secret = "test_jwt_secret_key_123456789";
-        let token = generate_jwt(1, "tester", "admin", secret).unwrap();
+        let secret = JwtKeys::from_secret(b"test_jwt_secret_key_123456789_abcdef");
+        let token = generate_jwt(1, "tester", "admin", &secret).unwrap();
 
-        let claims = verify_jwt(&token, secret).unwrap();
+        let claims = verify_jwt(&token, &secret).unwrap();
         assert_eq!(claims.sub, 1);
         assert_eq!(claims.username, "tester");
         assert_eq!(claims.role, "admin");
 
-        let bad_secret = "invalid_secret_key";
-        assert!(verify_jwt(&token, bad_secret).is_err());
+        let bad_secret = JwtKeys::from_secret(b"invalid_secret_key_invalid_secret_key");
+        assert!(verify_jwt(&token, &bad_secret).is_err());
     }
 }
