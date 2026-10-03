@@ -167,6 +167,8 @@ async fn static_file_or_spa_handler(uri: axum::http::Uri) -> Response {
 #[cfg(test)]
 mod authz_tests;
 #[cfg(test)]
+mod port_tests;
+#[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;

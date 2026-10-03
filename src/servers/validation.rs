@@ -24,15 +24,12 @@ const MAX_ENV_KEY_LEN: usize = 128;
 const MAX_ENV_VALUE_LEN: usize = 4096;
 // The daemon injects `FEX_*` emulation controls and owns `HORNERO_*`; users must not override them.
 const RESERVED_ENV_PREFIXES: &[&str] = &["FEX_", "HORNERO_"];
-// Pre-existing game-specific fallback for templates without ports; kept unchanged by this validation layer.
-const FALLBACK_PORT: u16 = 25565;
 
 /// Server-creation input after every bound in this module has been enforced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedServerRequest {
     /// Trimmed display name.
     pub name: String,
-    pub port: u16,
     pub memory_mb: u64,
     pub cpu_shares: u32,
     /// Template defaults merged with the validated user overrides.
@@ -47,14 +44,12 @@ pub fn validate_create_request(
     host_memory_bytes: u64,
 ) -> Result<ValidatedServerRequest, AppError> {
     let name = validate_name(&request.name)?;
-    let port = validate_port(request.port, template)?;
     let memory_mb = validate_memory(request.memory_mb, &template.resources, host_memory_bytes)?;
     let cpu_shares = validate_cpu_shares(request.cpu_shares, &template.resources)?;
     let environment = validate_environment(request.environment.as_ref(), template)?;
 
     Ok(ValidatedServerRequest {
         name,
-        port,
         memory_mb,
         cpu_shares,
         environment,
@@ -79,23 +74,6 @@ fn validate_name(raw_name: &str) -> Result<String, AppError> {
         ));
     }
     Ok(name.to_string())
-}
-
-fn validate_port(requested: Option<u16>, template: &GameTemplate) -> Result<u16, AppError> {
-    let port = requested.unwrap_or_else(|| {
-        template
-            .ports
-            .first()
-            .map(|p| p.port)
-            .unwrap_or(FALLBACK_PORT)
-    });
-    // `u16` already caps the upper bound at 65535; only 0 is out of range.
-    if port == 0 {
-        return Err(AppError::BadRequest(
-            "Port must be between 1 and 65535".to_string(),
-        ));
-    }
-    Ok(port)
 }
 
 fn validate_memory(
@@ -237,7 +215,6 @@ mod tests {
     const N1: &str = "Server name must not be empty";
     const N2: &str = "Server name must be at most 64 characters";
     const N3: &str = "Server name must not contain control characters";
-    const P1: &str = "Port must be between 1 and 65535";
     const M2_SUFFIX: &str = "MB available on the Docker host";
     const C1: &str = "CPU shares must be between 2 and 262144";
     const E1: &str = "Too many environment variables (maximum 64)";
@@ -317,13 +294,6 @@ resources:
         }
     }
 
-    fn with_port(port: u16) -> CreateServerRequest {
-        CreateServerRequest {
-            port: Some(port),
-            ..request()
-        }
-    }
-
     fn with_name(name: &str) -> CreateServerRequest {
         CreateServerRequest {
             name: name.to_string(),
@@ -372,7 +342,6 @@ resources:
             validated,
             ValidatedServerRequest {
                 name: "My server".to_string(),
-                port: 2456,
                 memory_mb: 2048,
                 cpu_shares: 1024,
                 environment: expected_env,
@@ -381,25 +350,14 @@ resources:
     }
 
     #[test]
-    fn template_without_ports_falls_back_to_25565() {
-        let mut template = base_template();
-        template.ports.clear();
-
-        let validated = validate_create_request(&request(), &template, HOST_8_GIB).unwrap();
-        assert_eq!(validated.port, 25565);
-    }
-
-    #[test]
     fn valid_user_overrides_replace_template_defaults() {
         let request = CreateServerRequest {
-            port: Some(3000),
             memory_mb: Some(4096),
             cpu_shares: Some(512),
             ..request_with_env(&[("SERVER_NAME", "Custom")])
         };
 
         let validated = validate(&request).unwrap();
-        assert_eq!(validated.port, 3000);
         assert_eq!(validated.memory_mb, 4096);
         assert_eq!(validated.cpu_shares, 512);
         assert_eq!(
@@ -442,30 +400,6 @@ resources:
     fn name_with_control_characters_is_rejected() {
         assert_bad_request(validate(&with_name("bad\nname")), N3);
         assert_bad_request(validate(&with_name("bad\u{0}name")), N3);
-    }
-
-    // ---------- Port ----------
-
-    #[test]
-    fn port_zero_is_rejected() {
-        assert_bad_request(validate(&with_port(0)), P1);
-    }
-
-    #[test]
-    fn port_bounds_are_accepted() {
-        assert_eq!(validate(&with_port(1)).unwrap().port, 1);
-        assert_eq!(validate(&with_port(65535)).unwrap().port, 65535);
-    }
-
-    #[test]
-    fn template_default_port_zero_is_rejected() {
-        let mut template = base_template();
-        template.ports[0].port = 0;
-
-        assert_bad_request(
-            validate_create_request(&request(), &template, HOST_8_GIB),
-            P1,
-        );
     }
 
     // ---------- Memory ----------
