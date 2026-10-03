@@ -18,25 +18,25 @@ export interface LoginResponse {
   user: UserInfo;
 }
 
+export interface DockerInfo {
+  connected: boolean;
+  version?: string;
+  api_version?: string;
+  os?: string;
+  arch?: string;
+  error?: string;
+}
+
 export interface SystemInfo {
   host_arch: string;
   x86_emulation_supported: boolean;
   kernel_arch: string;
   os: string;
+  docker: DockerInfo;
 }
 
 export interface HealthInfo {
   status: 'healthy' | 'degraded';
-  arch: string;
-  requires_emulation: boolean;
-  docker: {
-    connected: boolean;
-    version?: string;
-    api_version?: string;
-    os?: string;
-    arch?: string;
-    error?: string;
-  };
 }
 
 export interface PortMapping {

@@ -31,7 +31,7 @@ function InfoRow({ label, children }: { label: string; children: ComponentChildr
 export function SystemPage() {
   const system = systemInfo.value;
   const health = healthInfo.value;
-  const docker = health?.docker;
+  const docker = system?.docker;
   const [refreshing, setRefreshing] = useState(false);
 
   const refresh = async () => {
@@ -78,7 +78,7 @@ export function SystemPage() {
             )}
           </InfoRow>
           <InfoRow label="Versión de la UI">{__APP_VERSION__}</InfoRow>
-          <InfoRow label="Requiere emulación">{health?.requires_emulation ? 'Sí' : 'No'}</InfoRow>
+          <InfoRow label="Requiere emulación">{system?.x86_emulation_supported ? 'Sí' : 'No'}</InfoRow>
         </InfoCard>
       </div>
     </>

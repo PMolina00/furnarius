@@ -53,11 +53,10 @@ export async function refreshSystem(): Promise<void> {
 
 export async function initApp(): Promise<void> {
   try {
-    await refreshSystem();
     if (authToken.value) {
       try {
         currentUser.value = await api.getMe();
-        await Promise.all([refreshServers(), refreshTemplates()]);
+        await Promise.all([refreshSystem(), refreshServers(), refreshTemplates()]);
       } catch {
         logout();
       }
@@ -71,7 +70,7 @@ export async function loginSuccess(token: string, user: UserInfo): Promise<void>
   authToken.value = token;
   setStoredToken(token);
   currentUser.value = user;
-  await Promise.all([refreshServers(), refreshTemplates()]);
+  await Promise.all([refreshSystem(), refreshServers(), refreshTemplates()]);
 }
 
 export function logout(): void {
@@ -80,6 +79,9 @@ export function logout(): void {
   setStoredToken(null);
   servers.value = [];
   usersList.value = [];
+  systemInfo.value = null;
+  healthInfo.value = null;
+  templates.value = [];
   consoleActiveServer.value = null;
   deployRequest.value = null;
 }

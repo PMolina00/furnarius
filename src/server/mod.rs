@@ -12,7 +12,7 @@ use crate::auth::handlers::{
     change_password_handler, create_user_handler, delete_user_handler, list_users_handler,
     login_handler, me_handler,
 };
-use crate::auth::JwtKeys;
+use crate::auth::{AuthUser, JwtKeys};
 use crate::db::DbPool;
 use crate::docker::DockerManager;
 use crate::servers::handlers::{
@@ -82,8 +82,22 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .with_state(state)
 }
 
-/// Healthcheck endpoint verifying Docker daemon reachability and CPU arch.
+/// Public liveness endpoint: reports only whether the daemon can reach Docker.
 async fn health_check_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    // Public endpoint: only liveness, nothing about the host or Docker (details are behind auth in /api/system).
+    let status = if state.docker.check_health().await.is_ok() {
+        "healthy"
+    } else {
+        "degraded"
+    };
+    Json(json!({ "status": status }))
+}
+
+/// System info handler providing architecture telemetry and Docker daemon details.
+async fn system_info_handler(
+    _auth: AuthUser,
+    State(state): State<Arc<AppState>>,
+) -> Json<serde_json::Value> {
     let docker_info = match state.docker.check_health().await {
         Ok(v) => json!({
             "connected": true,
@@ -98,23 +112,12 @@ async fn health_check_handler(State(state): State<Arc<AppState>>) -> Json<serde_
         }),
     };
 
-    let is_connected = docker_info["connected"].as_bool().unwrap_or(false);
-
-    Json(json!({
-        "status": if is_connected { "healthy" } else { "degraded" },
-        "arch": state.arch.as_str(),
-        "requires_emulation": state.arch.requires_x86_emulation(),
-        "docker": docker_info
-    }))
-}
-
-/// System info handler providing architecture telemetry.
-async fn system_info_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     Json(json!({
         "host_arch": state.arch.as_str(),
         "x86_emulation_supported": state.arch.requires_x86_emulation(),
         "kernel_arch": std::env::consts::ARCH,
         "os": std::env::consts::OS,
+        "docker": docker_info,
     }))
 }
 
@@ -157,3 +160,8 @@ async fn static_file_or_spa_handler(uri: axum::http::Uri) -> Response {
         }
     }
 }
+
+#[cfg(test)]
+mod test_support;
+#[cfg(test)]
+mod tests;

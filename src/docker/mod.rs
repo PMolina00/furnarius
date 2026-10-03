@@ -300,6 +300,26 @@ pub(crate) fn host_memory_bytes_from_info(mem_total: Option<i64>) -> Result<u64,
 }
 
 #[cfg(test)]
+impl DockerManager {
+    /// Client whose every request fails immediately without opening any socket, named pipe or TCP connection,
+    /// so router tests behave identically on hosts with and without a Docker engine.
+    pub(crate) fn unreachable_for_tests() -> Result<Self, AppError> {
+        let client = Docker::connect_with_custom_transport(
+            |_request: bollard::BollardRequest| {
+                std::future::ready(Err(bollard::errors::Error::from(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionRefused,
+                    "Docker is not available in tests",
+                ))))
+            },
+            Some("http://docker.invalid"),
+            1,
+            bollard::API_DEFAULT_VERSION,
+        )?;
+        Ok(Self { client })
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
