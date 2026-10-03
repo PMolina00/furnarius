@@ -9,13 +9,17 @@ use crate::server::AppState;
 use crate::templates::model::{GameTemplate, ResolvedTemplateView};
 
 /// Handler for GET /api/templates
-pub async fn list_templates_handler(State(state): State<Arc<AppState>>) -> Json<Vec<GameTemplate>> {
+pub async fn list_templates_handler(
+    _auth: AuthUser,
+    State(state): State<Arc<AppState>>,
+) -> Json<Vec<GameTemplate>> {
     let templates = state.templates.list().await;
     Json(templates)
 }
 
 /// Handler for GET /api/templates/:id
 pub async fn get_template_handler(
+    _auth: AuthUser,
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
 ) -> Result<Json<ResolvedTemplateView>, AppError> {

@@ -1,0 +1,123 @@
+//! Shared harness for router-level tests: an `AppState` backed by an isolated in-memory SQLite database and a
+//! throwaway templates directory, plus a helper that drives the real `create_router` as a tower `Service`.
+//! Docker is replaced by a client that fails every request immediately without any socket, pipe or TCP I/O,
+//! so the results are identical whether or not a local engine is running.
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tower::ServiceExt;
+
+use crate::arch::HostArch;
+use crate::auth::JwtKeys;
+use crate::db::{init_db, DbPool};
+use crate::docker::DockerManager;
+use crate::server::{create_router, AppState};
+use crate::templates::TemplateManager;
+
+/// Test-only signing secret (>= 32 bytes). Never used outside `#[cfg(test)]` code.
+pub(crate) const TEST_JWT_SECRET: &[u8] = b"hornero-router-tests-secret-0123456789abcdef";
+
+/// Upper bound for collected response bodies; generous because the SPA fallback returns `index.html`.
+const MAX_TEST_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+/// Temporary directory removed when the test that owns it finishes.
+pub(crate) struct TestDir(PathBuf);
+
+impl TestDir {
+    pub(crate) fn new() -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("hornero-router-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    pub(crate) fn path(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Builds an isolated application state. Each `sqlite::memory:` URL gets its own shared-cache database, so tests
+/// never see each other's rows. Keep the returned `TestDir` alive for as long as the state is used.
+pub(crate) async fn test_state() -> (Arc<AppState>, TestDir) {
+    let dir = TestDir::new();
+    let templates_dir = dir.path().join("templates");
+
+    let db = init_db("sqlite::memory:").await.unwrap();
+    let templates = TemplateManager::init(templates_dir.to_str().unwrap())
+        .await
+        .unwrap();
+    let docker = DockerManager::unreachable_for_tests().unwrap();
+
+    let state = Arc::new(AppState {
+        docker,
+        arch: HostArch::current(),
+        db,
+        templates,
+        jwt_keys: JwtKeys::from_secret(TEST_JWT_SECRET),
+    });
+    (state, dir)
+}
+
+/// Inserts a user with a placeholder password hash (it can never be used to log in) and returns its id.
+pub(crate) async fn insert_user(db: &DbPool, username: &str, role: &str) -> i64 {
+    insert_user_with_password_hash(db, username, role, "not-a-real-hash").await
+}
+
+/// Inserts a user with the given password hash and returns its id.
+pub(crate) async fn insert_user_with_password_hash(
+    db: &DbPool,
+    username: &str,
+    role: &str,
+    password_hash: &str,
+) -> i64 {
+    let now = chrono::Utc::now().to_rfc3339();
+    sqlx::query(
+        "INSERT INTO users (username, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(username)
+    .bind(password_hash)
+    .bind(role)
+    .bind(&now)
+    .bind(&now)
+    .execute(db)
+    .await
+    .unwrap()
+    .last_insert_rowid()
+}
+
+/// Sends one request through a fresh `create_router` and returns the status and the body parsed as JSON
+/// (`None` when the body is not JSON, e.g. the SPA's HTML). `authorization` is the full header value.
+pub(crate) async fn send(
+    state: &Arc<AppState>,
+    method: Method,
+    uri: &str,
+    authorization: Option<&str>,
+    body: Option<serde_json::Value>,
+) -> (StatusCode, Option<serde_json::Value>) {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(value) = authorization {
+        builder = builder.header(header::AUTHORIZATION, value);
+    }
+    let request_body = match body {
+        Some(json) => {
+            builder = builder.header(header::CONTENT_TYPE, "application/json");
+            Body::from(json.to_string())
+        }
+        None => Body::empty(),
+    };
+    let request = builder.body(request_body).unwrap();
+
+    let response = create_router(state.clone()).oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), MAX_TEST_BODY_BYTES)
+        .await
+        .unwrap();
+    (status, serde_json::from_slice(&bytes).ok())
+}

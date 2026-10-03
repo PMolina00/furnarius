@@ -1,6 +1,6 @@
 import { roleLabel } from '../format';
 import { currentPath, matchRoute, ROUTE_PATHS, type RouteName } from '../router';
-import { currentUser, healthInfo, isAdmin, logout, servers, templates } from '../state';
+import { currentUser, healthInfo, isAdmin, logout, servers, systemInfo, templates } from '../state';
 import { StatusBadge } from './Badges';
 import { IconButton } from './Button';
 import { Icon, type IconName } from './Icon';
@@ -43,7 +43,8 @@ function Brand() {
 
 function HealthCard() {
   const health = healthInfo.value;
-  const dockerConnected = health?.docker.connected ?? false;
+  const docker = systemInfo.value?.docker;
+  const dockerConnected = docker?.connected ?? false;
 
   return (
     <div className="mb-2 grid gap-2 rounded-card border border-line-soft p-2.5 text-xs">
@@ -58,7 +59,7 @@ function HealthCard() {
       <div className="flex items-center justify-between gap-2">
         <span className="text-muted">Docker</span>
         <span className={`truncate font-mono text-[11px] ${dockerConnected ? 'text-ok' : 'text-warn'}`}>
-          {dockerConnected ? `v${health?.docker.version ?? '?'}` : 'sin conexión'}
+          {dockerConnected ? `v${docker?.version ?? '?'}` : 'sin conexión'}
         </span>
       </div>
     </div>

@@ -9,7 +9,6 @@ import { type ServerRowData, ServerTable } from '../components/ServerTable';
 import { archLabel, formatMemory } from '../format';
 import { matchesStatusFilter, resolveServerStatus, type StatusFilter } from '../serverStatus';
 import {
-  healthInfo,
   isLoadingServers,
   openDeployModal,
   pendingActions,
@@ -72,8 +71,8 @@ export function ServersPage() {
   const serverList = servers.value;
   const pending = pendingActions.value;
   const templateMap = templatesById.value;
-  const health = healthInfo.value;
   const hostArch = systemInfo.value?.host_arch;
+  const docker = systemInfo.value?.docker;
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -103,7 +102,7 @@ export function ServersPage() {
   const emulatedCount = serverList.filter((server) => server.is_emulated).length;
   const assignedMemory = serverList.reduce((total, server) => total + server.memory_mb, 0);
   const onlineRatio = serverList.length > 0 ? (onlineCount / serverList.length) * 100 : 0;
-  const dockerConnected = health?.docker.connected ?? false;
+  const dockerConnected = docker?.connected ?? false;
 
   const headerActions = (
     <>
@@ -160,7 +159,7 @@ export function ServersPage() {
           >
             <span className="font-mono">{archLabel(hostArch)}</span>
           </StatCard>
-          <StatCard label="Motor Docker" footer={dockerConnected ? `Docker ${health?.docker.version ?? ''}` : health?.docker.error}>
+          <StatCard label="Motor Docker" footer={dockerConnected ? `Docker ${docker?.version ?? ''}` : docker?.error}>
             <span className={dockerConnected ? 'text-ok' : 'text-warn'}>{dockerConnected ? 'Conectado' : 'Degradado'}</span>
           </StatCard>
         </section>
