@@ -69,6 +69,7 @@
 ```text
 hornero/
 ├── Cargo.toml                    # Paquete Rust y dependencias
+├── migrations/                   # Migraciones SQL versionadas (se aplican al iniciar)
 ├── src/                          # Backend en Rust
 │   ├── main.rs                   # Entrypoint, CLI, modo demonio y apagado limpio
 │   ├── arch/                     # Detección de arquitectura (x86_64 / aarch64)
@@ -147,6 +148,8 @@ Todo se configura con variables de entorno:
 | `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional). |
 | `RUST_LOG` | `hornero=info` | Nivel de logs. |
 
+Al iniciar, Hornero aplica las migraciones pendientes de `migrations/` sobre la base existente sin perder datos. Si la base fue actualizada por una versión más nueva de Hornero, o si una migración ya publicada fue modificada, no arranca: no hay vuelta atrás, así que haz una copia de `data/` antes de actualizar. Para contribuir: nunca se edita una migración publicada; los cambios de esquema van en un archivo nuevo con el siguiente número.
+
 ---
 
 ## 🛠️ Compilación desde el Código Fuente
@@ -213,7 +216,7 @@ log_parser:
   ready_pattern: "Game server connected"
 ```
 
-**Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`.
+**Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`. Un puerto del host no puede usarlo otro servidor: el despliegue se rechaza con HTTP 409, sea cual sea el protocolo.
 
 ---
 
@@ -410,7 +413,7 @@ flowchart LR
 
 - [ ] Instalador de una línea: usuario dedicado, servicio `systemd`, verificación SHA-256.
 - [ ] Releases automáticos con binarios `x86_64` y `aarch64`, checksums y SBOM.
-- [ ] Migraciones de base de datos versionadas.
+- [x] Migraciones de base de datos versionadas.
 
 ### 📊 v0.5 — Observabilidad y backups
 

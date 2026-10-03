@@ -88,6 +88,12 @@ export interface ResolvedTemplateView {
   tso_weakened: boolean;
 }
 
+export interface PublishedPort {
+  host_port: number;
+  container_port: number;
+  protocol: 'tcp' | 'udp';
+}
+
 export interface GameServer {
   id: number;
   uuid: string;
@@ -96,6 +102,7 @@ export interface GameServer {
   container_id?: string;
   status: string;
   port: number;
+  ports: PublishedPort[];
   memory_mb: number;
   cpu_shares: number;
   environment: Record<string, string>;

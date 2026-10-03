@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api';
 import { showToast } from '../feedback';
 import {
+  additionalPortsHint,
   archLabel,
   CPU_PRIORITY_PRESETS,
   cpuPriorityLabel,
@@ -30,6 +31,14 @@ function cpuOptions(template: GameTemplate | undefined): SegmentedOption<number>
   const values: number[] = [...CPU_PRIORITY_PRESETS];
   if (template && !values.includes(template.resources.cpu_shares)) values.push(template.resources.cpu_shares);
   return values.map((shares) => ({ value: shares, label: cpuPriorityLabel(shares), hint: String(shares) }));
+}
+
+function portHint(template: GameTemplate | undefined): string | undefined {
+  const primary = template?.ports[0];
+  if (!template || !primary) return undefined;
+  return [`Protocolo ${primary.protocol.toUpperCase()}`, additionalPortsHint(template.ports.length)]
+    .filter((part): part is string => part !== undefined)
+    .join(' · ');
 }
 
 function validate(name: string, port: number, memoryMb: number, template: GameTemplate | undefined): FormErrors {
@@ -181,9 +190,9 @@ export function DeployModal() {
           </Field>
           <Field
             htmlFor="deploy-port"
-            label="Puerto"
+            label="Puerto del host"
             error={errors.port}
-            hint={template?.ports[0] ? `Protocolo ${template.ports[0].protocol.toUpperCase()}` : undefined}
+            hint={portHint(template)}
           >
             <input
               id="deploy-port"

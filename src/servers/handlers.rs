@@ -11,7 +11,7 @@ use crate::auth::{AuthUser, Permission};
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::model::{CreateServerRequest, GameServer, GameServerDetailed};
-use crate::servers::{ports, validation};
+use crate::servers::{ports, store, validation};
 
 /// Handler for POST /api/servers - Deploys a new game server container
 pub async fn create_server_handler(
@@ -28,9 +28,10 @@ pub async fn create_server_handler(
         .await?;
     let template = &resolved.template;
 
-    // 2. Map the requested host port onto every port the template declares. Planned before the
-    //    Docker `info()` call below so an unusable port is rejected without contacting Docker.
+    // 2. Map the requested host port onto every port the template declares and reject host ports used by
+    //    another server. Done before the Docker `info()` call below so an unusable port never reaches Docker.
     let port_plan = ports::plan_port_bindings(payload.port, template)?;
+    store::ensure_host_ports_available(&state.db, &port_plan.bindings).await?;
 
     // 3. Validate and bound every input before any container-mutating Docker call
     //    (Rule 3.3; the memory ceiling comes from the Docker host's RAM, Rule 2.5)
@@ -58,30 +59,26 @@ pub async fn create_server_handler(
     let env_json = serde_json::to_value(&validated.environment)
         .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
     let env_str = env_json.to_string();
-    let memory_mb_db = i64::try_from(validated.memory_mb)
-        .map_err(|_| AppError::Internal("Memory limit out of range".into()))?;
 
-    // 5. Persist in SQLite
-    let row_id: i64 = sqlx::query(
-        r#"
-        INSERT INTO servers (uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares, environment, created_at, updated_at)
-        VALUES (?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?)
-        RETURNING id
-        "#,
+    // 5. Persist the server and its port mappings in SQLite. A conflict found inside this transaction leaves the
+    //    container created above behind until orphaned containers are cleaned up; the pre-check before Docker
+    //    makes that a race-only case between concurrent deploys.
+    let row_id = store::insert_server(
+        &state.db,
+        &store::NewServer {
+            uuid: &server_uuid,
+            name: &validated.name,
+            template_id: &payload.template_id,
+            container_id: &container_id,
+            port: port_plan.primary_host_port,
+            memory_mb: validated.memory_mb,
+            cpu_shares: validated.cpu_shares,
+            environment: &env_str,
+            created_at: &now,
+        },
+        &port_plan.bindings,
     )
-    .bind(&server_uuid)
-    .bind(&validated.name)
-    .bind(&payload.template_id)
-    .bind(&container_id)
-    .bind(i64::from(port_plan.primary_host_port))
-    .bind(memory_mb_db)
-    .bind(i64::from(validated.cpu_shares))
-    .bind(&env_str)
-    .bind(&now)
-    .bind(&now)
-    .fetch_one(&state.db)
-    .await?
-    .get("id");
+    .await?;
 
     info!(uuid = %server_uuid, name = %validated.name, "Game server registered in database");
 
@@ -93,6 +90,7 @@ pub async fn create_server_handler(
         container_id: Some(container_id),
         status: "created".to_string(),
         port: port_plan.primary_host_port,
+        ports: port_plan.bindings,
         memory_mb: validated.memory_mb,
         cpu_shares: validated.cpu_shares,
         environment: env_json,
@@ -123,6 +121,8 @@ pub async fn list_servers_handler(
     let mut result = Vec::new();
 
     for r in rows {
+        let id: i64 = r.get("id");
+        let ports = store::load_published_ports(&state.db, id).await?;
         let container_id: Option<String> = r.get("container_id");
         let env_str: String = r.get("environment");
         let env_val = serde_json::from_str(&env_str).unwrap_or(serde_json::Value::Null);
@@ -145,13 +145,14 @@ pub async fn list_servers_handler(
             .ok();
 
         let server = GameServer {
-            id: r.get("id"),
+            id,
             uuid: r.get("uuid"),
             name: r.get("name"),
             template_id,
             container_id,
             status: r.get("status"),
             port: r.get::<i64, _>("port") as u16,
+            ports,
             memory_mb: r.get::<i64, _>("memory_mb") as u64,
             cpu_shares: r.get::<i64, _>("cpu_shares") as u32,
             environment: env_val,
@@ -185,6 +186,8 @@ pub async fn get_server_handler(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("Server with UUID '{uuid}' not found")))?;
 
+    let id: i64 = r.get("id");
+    let ports = store::load_published_ports(&state.db, id).await?;
     let container_id: Option<String> = r.get("container_id");
     let env_str: String = r.get("environment");
     let env_val = serde_json::from_str(&env_str).unwrap_or(serde_json::Value::Null);
@@ -207,13 +210,14 @@ pub async fn get_server_handler(
         .ok();
 
     let server = GameServer {
-        id: r.get("id"),
+        id,
         uuid: r.get("uuid"),
         name: r.get("name"),
         template_id,
         container_id,
         status: r.get("status"),
         port: r.get::<i64, _>("port") as u16,
+        ports,
         memory_mb: r.get::<i64, _>("memory_mb") as u64,
         cpu_shares: r.get::<i64, _>("cpu_shares") as u32,
         environment: env_val,

@@ -27,6 +27,9 @@ pub enum AppError {
     #[error("Bad request: {0}")]
     BadRequest(String),
 
+    #[error("Conflict: {0}")]
+    Conflict(String),
+
     #[error("Template parsing error: {0}")]
     Template(#[from] serde_yaml::Error),
 
@@ -55,6 +58,7 @@ impl IntoResponse for AppError {
             AppError::Jwt(ref err) => (StatusCode::UNAUTHORIZED, format!("Invalid token: {err}")),
             AppError::NotFound(ref msg) => (StatusCode::NOT_FOUND, msg.clone()),
             AppError::BadRequest(ref msg) => (StatusCode::BAD_REQUEST, msg.clone()),
+            AppError::Conflict(ref msg) => (StatusCode::CONFLICT, msg.clone()),
             AppError::Docker(ref err) => (StatusCode::BAD_GATEWAY, format!("Docker Error: {err}")),
             AppError::Database(ref err) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -93,15 +97,26 @@ impl IntoResponse for AppError {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn forbidden_maps_to_403_with_standard_body() {
-        let response = AppError::Forbidden("x".into()).into_response();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
-
+    async fn status_and_body(error: AppError) -> (StatusCode, serde_json::Value) {
+        let response = error.into_response();
+        let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), 1024)
             .await
             .unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap())
+    }
+
+    #[tokio::test]
+    async fn forbidden_maps_to_403_with_standard_body() {
+        let (status, body) = status_and_body(AppError::Forbidden("x".into())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert_eq!(body, serde_json::json!({ "success": false, "error": "x" }));
+    }
+
+    #[tokio::test]
+    async fn conflict_maps_to_409_with_standard_body() {
+        let (status, body) = status_and_body(AppError::Conflict("x".into())).await;
+        assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(body, serde_json::json!({ "success": false, "error": "x" }));
     }
 }

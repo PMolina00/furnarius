@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+use crate::servers::ports::PublishedPort;
+
 /// Database and API representation of a managed game server.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameServer {
@@ -10,7 +12,10 @@ pub struct GameServer {
     pub template_id: String,
     pub container_id: Option<String>,
     pub status: String,
+    /// Primary host port.
     pub port: u16,
+    /// Every published port; empty for servers deployed before port mappings were stored.
+    pub ports: Vec<PublishedPort>,
     pub memory_mb: u64,
     pub cpu_shares: u32,
     pub environment: serde_json::Value,

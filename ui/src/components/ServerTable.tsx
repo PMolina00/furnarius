@@ -1,4 +1,4 @@
-import { cpuPriorityLabel, emulationLabel, formatMemory } from '../format';
+import { cpuPriorityLabel, emulationLabel, formatMemory, serverHostPorts } from '../format';
 import { runServerAction } from '../serverActions';
 import type { ServerStatusView } from '../serverStatus';
 import { consoleActiveServer, isAdmin } from '../state';
@@ -50,7 +50,7 @@ function RowActions({ server, status }: Pick<ServerRowData, 'server' | 'status'>
 }
 
 function ServerRow({ server, status, template }: ServerRowData) {
-  const protocol = template?.ports[0]?.protocol;
+  const hostPorts = serverHostPorts(server, template?.ports[0]?.protocol);
   return (
     <div className={`${GRID_COLUMNS} min-h-[60px] border-t border-line-soft px-3.5 py-2.5 transition hover:bg-surface`}>
       <div className="flex min-w-0 items-center gap-3">
@@ -69,10 +69,14 @@ function ServerRow({ server, status, template }: ServerRowData) {
       <div className="hidden md:block">
         <StatusBadge tone={status.tone} label={status.label} />
       </div>
-      <p className="hidden font-mono text-[13px] text-fg md:block">
-        :{server.port}
-        {protocol && <span className="text-muted">/{protocol}</span>}
-      </p>
+      <div className="hidden md:block">
+        {hostPorts.map(({ port, protocol }) => (
+          <p key={`${port}/${protocol ?? ''}`} className="font-mono text-[13px] text-fg">
+            :{port}
+            {protocol && <span className="text-muted">/{protocol}</span>}
+          </p>
+        ))}
+      </div>
       <p className="hidden font-mono text-[13px] text-fg md:block">{formatMemory(server.memory_mb)}</p>
       <p className="hidden text-[13px] text-fg-2 md:block">
         {cpuPriorityLabel(server.cpu_shares)} <span className="font-mono text-[11px] text-muted">{server.cpu_shares}</span>
