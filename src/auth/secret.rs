@@ -256,8 +256,6 @@ mod tests {
     fn token_signed_with(secret: &[u8]) -> String {
         let claims = Claims {
             sub: 1,
-            username: "t".into(),
-            role: "admin".into(),
             exp: (chrono::Utc::now().timestamp() + 3600) as usize,
         };
         encode(
@@ -340,7 +338,7 @@ mod tests {
         let content_after_second = read_file(&path);
 
         assert_eq!(content_after_first, content_after_second);
-        let token = generate_jwt(1, "t", "admin", &keys1).unwrap();
+        let token = generate_jwt(1, &keys1).unwrap();
         assert!(verify_jwt(&token, &keys2).is_ok());
     }
 

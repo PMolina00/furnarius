@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tracing::info;
 use uuid::Uuid;
 
-use crate::auth::AuthUser;
+use crate::auth::{AuthUser, Permission};
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::model::{CreateServerRequest, GameServer, GameServerDetailed};
@@ -16,10 +16,12 @@ use crate::templates::model::PortMapping;
 
 /// Handler for POST /api/servers - Deploys a new game server container
 pub async fn create_server_handler(
-    _auth: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Json(payload): Json<CreateServerRequest>,
 ) -> Result<Json<GameServerDetailed>, AppError> {
+    user.require(Permission::CreateServer)?;
+
     // 1. Resolve Game Template based on host CPU architecture
     let resolved = state
         .templates
@@ -117,9 +119,11 @@ pub async fn create_server_handler(
 
 /// Handler for GET /api/servers - List all servers with live operational status
 pub async fn list_servers_handler(
-    _auth: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<GameServerDetailed>>, AppError> {
+    user.require(Permission::ViewServers)?;
+
     let rows = sqlx::query("SELECT id, uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares, environment, created_at, updated_at FROM servers ORDER BY id DESC")
         .fetch_all(&state.db)
         .await?;
@@ -177,10 +181,12 @@ pub async fn list_servers_handler(
 
 /// Handler for GET /api/servers/:uuid - Get specific server details
 pub async fn get_server_handler(
-    _auth: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
 ) -> Result<Json<GameServerDetailed>, AppError> {
+    user.require(Permission::ViewServers)?;
+
     let r = sqlx::query("SELECT id, uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares, environment, created_at, updated_at FROM servers WHERE uuid = ?")
         .bind(&uuid)
         .fetch_optional(&state.db)
@@ -234,10 +240,12 @@ pub async fn get_server_handler(
 
 /// Handler for POST /api/servers/:uuid/start
 pub async fn start_server_handler(
-    _auth: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    user.require(Permission::OperateServer)?;
+
     let (container_id,): (Option<String>,) =
         sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
             .bind(&uuid)
@@ -261,10 +269,12 @@ pub async fn start_server_handler(
 
 /// Handler for POST /api/servers/:uuid/stop
 pub async fn stop_server_handler(
-    _auth: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    user.require(Permission::OperateServer)?;
+
     let (container_id,): (Option<String>,) =
         sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
             .bind(&uuid)
@@ -288,10 +298,12 @@ pub async fn stop_server_handler(
 
 /// Handler for POST /api/servers/:uuid/restart
 pub async fn restart_server_handler(
-    _auth: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    user.require(Permission::OperateServer)?;
+
     let (container_id,): (Option<String>,) =
         sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
             .bind(&uuid)
@@ -315,10 +327,12 @@ pub async fn restart_server_handler(
 
 /// Handler for DELETE /api/servers/:uuid
 pub async fn delete_server_handler(
-    _auth: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    user.require(Permission::DeleteServer)?;
+
     let (container_id,): (Option<String>,) =
         sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
             .bind(&uuid)

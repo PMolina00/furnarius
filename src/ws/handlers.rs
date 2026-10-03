@@ -8,7 +8,7 @@ use std::time::Duration;
 use tokio::time::interval;
 use tracing::{error, info, warn};
 
-use crate::auth::verify_jwt;
+use crate::auth::{authenticate_token, CurrentUser, Permission};
 use crate::error::AppError;
 use crate::server::AppState;
 
@@ -24,13 +24,8 @@ pub async fn server_console_ws_handler(
     Query(query): Query<WsAuthQuery>,
     State(state): State<Arc<AppState>>,
 ) -> Result<impl IntoResponse, AppError> {
-    // Authenticate WebSocket connection via token query param
-    let token = query.token.ok_or_else(|| {
-        AppError::Auth("Missing token query parameter for WebSocket authentication".into())
-    })?;
-
-    let claims = verify_jwt(&token, &state.jwt_keys)?;
-    info!(user = %claims.username, uuid = %uuid, "Authenticated WebSocket console session");
+    let user = authorize_console(&state, query.token.as_deref()).await?;
+    info!(user = %user.username, uuid = %uuid, "Authenticated WebSocket console session");
 
     // Fetch server container ID from database
     let (container_id,): (Option<String>,) =
@@ -44,6 +39,17 @@ pub async fn server_console_ws_handler(
         .ok_or_else(|| AppError::BadRequest("Server has no allocated container".into()))?;
 
     Ok(ws.on_upgrade(move |socket| handle_console_socket(socket, cid, uuid, state)))
+}
+
+/// Authenticates the console caller from the query token and checks the console permission.
+/// Browsers cannot set an Authorization header on a WebSocket handshake, hence the query parameter.
+async fn authorize_console(state: &AppState, token: Option<&str>) -> Result<CurrentUser, AppError> {
+    let token = token.ok_or_else(|| {
+        AppError::Auth("Missing token query parameter for WebSocket authentication".into())
+    })?;
+    let user = authenticate_token(token, state).await?;
+    user.require(Permission::UseConsole)?;
+    Ok(user)
 }
 
 /// Manages bidirectional WebSocket event loop with Ping/Pong heartbeats and binary log streaming.
@@ -126,4 +132,67 @@ async fn handle_console_socket(
     }
 
     info!(uuid = %uuid, "Live console streaming session terminated cleanly");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::auth::generate_jwt;
+    use crate::server::test_support::{insert_user, test_state};
+
+    #[tokio::test]
+    async fn console_requires_a_token() {
+        let (state, _dir) = test_state().await;
+        let result = authorize_console(&state, None).await;
+        assert!(matches!(result, Err(AppError::Auth(_))), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn console_rejects_an_invalid_token() {
+        let (state, _dir) = test_state().await;
+        let result = authorize_console(&state, Some("not-a-jwt")).await;
+        assert!(
+            matches!(result, Err(AppError::Jwt(_) | AppError::Auth(_))),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn console_rejects_a_deleted_user() {
+        let (state, _dir) = test_state().await;
+        let id = insert_user(&state.db, "gone", "editor").await;
+        let token = generate_jwt(id, &state.jwt_keys).unwrap();
+        sqlx::query("DELETE FROM users WHERE id = ?")
+            .bind(id)
+            .execute(&state.db)
+            .await
+            .unwrap();
+
+        let result = authorize_console(&state, Some(&token)).await;
+        assert!(matches!(result, Err(AppError::Auth(_))), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn console_allows_editor_and_admin_with_their_database_username() {
+        let (state, _dir) = test_state().await;
+        for (username, role) in [("ed", "editor"), ("ad", "admin")] {
+            let id = insert_user(&state.db, username, role).await;
+            let token = generate_jwt(id, &state.jwt_keys).unwrap();
+
+            let user = authorize_console(&state, Some(&token)).await.unwrap();
+            assert_eq!(user.id, id);
+            assert_eq!(user.username, username);
+            assert_eq!(user.role.as_str(), role);
+        }
+    }
+
+    #[tokio::test]
+    async fn console_forbids_an_unknown_role() {
+        let (state, _dir) = test_state().await;
+        let id = insert_user(&state.db, "odd", "superuser").await;
+        let token = generate_jwt(id, &state.jwt_keys).unwrap();
+
+        let result = authorize_console(&state, Some(&token)).await;
+        assert!(matches!(result, Err(AppError::Forbidden(_))), "{result:?}");
+    }
 }
