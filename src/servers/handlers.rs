@@ -11,8 +11,7 @@ use crate::auth::{AuthUser, Permission};
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::model::{CreateServerRequest, GameServer, GameServerDetailed};
-use crate::servers::validation;
-use crate::templates::model::PortMapping;
+use crate::servers::{ports, validation};
 
 /// Handler for POST /api/servers - Deploys a new game server container
 pub async fn create_server_handler(
@@ -29,7 +28,11 @@ pub async fn create_server_handler(
         .await?;
     let template = &resolved.template;
 
-    // 2. Validate and bound every input before any container-mutating Docker call
+    // 2. Map the requested host port onto every port the template declares. Planned before the
+    //    Docker `info()` call below so an unusable port is rejected without contacting Docker.
+    let port_plan = ports::plan_port_bindings(payload.port, template)?;
+
+    // 3. Validate and bound every input before any container-mutating Docker call
     //    (Rule 3.3; the memory ceiling comes from the Docker host's RAM, Rule 2.5)
     let host_memory_bytes = state.docker.host_memory_bytes().await?;
     let validated = validation::validate_create_request(&payload, template, host_memory_bytes)?;
@@ -37,22 +40,11 @@ pub async fn create_server_handler(
     let server_uuid = Uuid::new_v4().to_string();
     let container_name = format!("hornero-{}", &server_uuid[..8]);
 
-    // Construct port mappings for container creation
-    let ports = vec![PortMapping {
-        port: validated.port,
-        protocol: template
-            .ports
-            .first()
-            .map(|p| p.protocol.clone())
-            .unwrap_or_else(|| "udp".to_string()),
-        description: "Primary Game Port".to_string(),
-    }];
-
-    // 3. Create container in Docker daemon (Rule 2.1: pure API, Rule 3.1 & 3.2: arch & limits)
+    // 4. Create container in Docker daemon (Rule 2.1: pure API, Rule 3.1 & 3.2: arch & limits)
     let deploy_config = crate::docker::ContainerDeployConfig {
         name: &container_name,
         image: &resolved.active_docker_image,
-        ports: &ports,
+        ports: &port_plan.bindings,
         env_vars: &validated.environment,
         memory_mb: validated.memory_mb,
         cpu_shares: validated.cpu_shares,
@@ -69,7 +61,7 @@ pub async fn create_server_handler(
     let memory_mb_db = i64::try_from(validated.memory_mb)
         .map_err(|_| AppError::Internal("Memory limit out of range".into()))?;
 
-    // 4. Persist in SQLite
+    // 5. Persist in SQLite
     let row_id: i64 = sqlx::query(
         r#"
         INSERT INTO servers (uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares, environment, created_at, updated_at)
@@ -81,7 +73,7 @@ pub async fn create_server_handler(
     .bind(&validated.name)
     .bind(&payload.template_id)
     .bind(&container_id)
-    .bind(i64::from(validated.port))
+    .bind(i64::from(port_plan.primary_host_port))
     .bind(memory_mb_db)
     .bind(i64::from(validated.cpu_shares))
     .bind(&env_str)
@@ -100,7 +92,7 @@ pub async fn create_server_handler(
         template_id: payload.template_id,
         container_id: Some(container_id),
         status: "created".to_string(),
-        port: validated.port,
+        port: port_plan.primary_host_port,
         memory_mb: validated.memory_mb,
         cpu_shares: validated.cpu_shares,
         environment: env_json,

@@ -199,6 +199,8 @@ emulation:
 ports:
   - port: 2456
     protocol: "udp"
+  - port: 2457                  # Consulta de Steam
+    protocol: "udp"
 environment:
   SERVER_NAME:
     default: "My Valheim Server"
@@ -210,6 +212,8 @@ resources:
 log_parser:
   ready_pattern: "Game server connected"
 ```
+
+**Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`.
 
 ---
 
@@ -398,7 +402,7 @@ flowchart LR
 - [ ] Reenviar los comandos de la consola al `stdin` del contenedor.
 - [ ] Vista de detalle por servidor (`/servidores/:uuid`) con la consola como pestaña.
 - [ ] Asistente de despliegue en tres pasos (juego → recursos → revisión).
-- [ ] Mapear todos los puertos de la plantilla (por ejemplo, Valheim usa 2456 y 2457).
+- [x] Mapear todos los puertos de la plantilla (por ejemplo, Valheim usa 2456 y 2457).
 - [ ] Exponer `exit_code` para distinguir "detenido" de "error".
 - [ ] Editar los recursos de un servidor existente.
 

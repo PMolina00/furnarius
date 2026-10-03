@@ -10,7 +10,28 @@ use std::collections::HashMap;
 use tracing::info;
 
 use crate::error::AppError;
-use crate::templates::model::PortMapping;
+use crate::servers::ports::PublishedPort;
+
+/// Docker `ExposedPorts` and `HostConfig.PortBindings`: each container port (`"{container}/{proto}"`) is
+/// forwarded from its host port on every IPv4 interface.
+pub(crate) fn port_config(ports: &[PublishedPort]) -> (HashMap<String, HashMap<(), ()>>, PortMap) {
+    let mut exposed_ports = HashMap::new();
+    let mut port_bindings: PortMap = HashMap::new();
+
+    for p in ports {
+        let port_key = format!("{}/{}", p.container_port, p.protocol.as_str());
+        exposed_ports.insert(port_key.clone(), HashMap::new());
+        port_bindings.insert(
+            port_key,
+            Some(vec![PortBinding {
+                host_ip: Some("0.0.0.0".to_string()),
+                host_port: Some(p.host_port.to_string()),
+            }]),
+        );
+    }
+
+    (exposed_ports, port_bindings)
+}
 
 /// Container operational state snapshot.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -35,7 +56,7 @@ pub struct DockerManager {
 pub struct ContainerDeployConfig<'a> {
     pub name: &'a str,
     pub image: &'a str,
-    pub ports: &'a [PortMapping],
+    pub ports: &'a [PublishedPort],
     pub env_vars: &'a HashMap<String, String>,
     pub memory_mb: u64,
     pub cpu_shares: u32,
@@ -112,22 +133,7 @@ impl DockerManager {
         // Ensure image exists locally or pull it from the registry
         self.ensure_image_exists(config.image).await?;
 
-        let mut port_bindings: PortMap = HashMap::new();
-        let mut exposed_ports: HashMap<String, HashMap<(), ()>> = HashMap::new();
-
-        for p in config.ports {
-            let container_proto = p.protocol.to_lowercase();
-            let port_key = format!("{}/{}", p.port, container_proto);
-            exposed_ports.insert(port_key.clone(), HashMap::new());
-
-            port_bindings.insert(
-                port_key,
-                Some(vec![PortBinding {
-                    host_ip: Some("0.0.0.0".to_string()),
-                    host_port: Some(p.port.to_string()),
-                }]),
-            );
-        }
+        let (exposed_ports, port_bindings) = port_config(config.ports);
 
         // Format environment variables
         let mut env_list: Vec<String> = config
@@ -322,6 +328,8 @@ impl DockerManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::servers::ports::PortProtocol;
+    use std::collections::BTreeSet;
 
     const HOST_MEMORY_ERROR: &str = "Could not determine the Docker host's total memory";
 
@@ -394,5 +402,68 @@ mod tests {
             host_memory_bytes_from_info(Some(i64::MAX)).unwrap(),
             i64::MAX as u64
         );
+    }
+
+    // ---------- Port publishing ----------
+
+    fn published(host_port: u16, container_port: u16, protocol: PortProtocol) -> PublishedPort {
+        PublishedPort {
+            host_port,
+            container_port,
+            protocol,
+        }
+    }
+
+    fn bound_to(host_port: &str) -> Option<Vec<PortBinding>> {
+        Some(vec![PortBinding {
+            host_ip: Some("0.0.0.0".to_string()),
+            host_port: Some(host_port.to_string()),
+        }])
+    }
+
+    // Regression: the host port used to be exposed as the container port, and only one port was published.
+    #[test]
+    fn port_config_exposes_container_ports_and_binds_host_ports() {
+        let (exposed, bindings) = port_config(&[
+            published(2466, 2456, PortProtocol::Udp),
+            published(2467, 2457, PortProtocol::Udp),
+        ]);
+
+        let exposed_keys: BTreeSet<&str> = exposed.keys().map(String::as_str).collect();
+        assert_eq!(exposed_keys, BTreeSet::from(["2456/udp", "2457/udp"]));
+        assert_eq!(
+            bindings,
+            HashMap::from([
+                ("2456/udp".to_string(), bound_to("2466")),
+                ("2457/udp".to_string(), bound_to("2467")),
+            ])
+        );
+        assert!(!exposed.contains_key("2466/udp"));
+        assert!(!bindings.contains_key("2466/udp"));
+    }
+
+    #[test]
+    fn port_config_keeps_both_protocols_of_one_port() {
+        let (exposed, bindings) = port_config(&[
+            published(28000, 27015, PortProtocol::Tcp),
+            published(28000, 27015, PortProtocol::Udp),
+        ]);
+
+        let exposed_keys: BTreeSet<&str> = exposed.keys().map(String::as_str).collect();
+        assert_eq!(exposed_keys, BTreeSet::from(["27015/tcp", "27015/udp"]));
+        assert_eq!(
+            bindings,
+            HashMap::from([
+                ("27015/tcp".to_string(), bound_to("28000")),
+                ("27015/udp".to_string(), bound_to("28000")),
+            ])
+        );
+    }
+
+    #[test]
+    fn port_config_without_ports_is_empty() {
+        let (exposed, bindings) = port_config(&[]);
+        assert!(exposed.is_empty());
+        assert!(bindings.is_empty());
     }
 }
