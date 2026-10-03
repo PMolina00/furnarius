@@ -12,6 +12,7 @@ use crate::auth::handlers::{
     change_password_handler, create_user_handler, delete_user_handler, list_users_handler,
     login_handler, me_handler,
 };
+use crate::auth::ticket::ConsoleTickets;
 use crate::auth::{AuthUser, JwtKeys, Permission};
 use crate::db::DbPool;
 use crate::docker::DockerManager;
@@ -24,7 +25,7 @@ use crate::templates::handlers::{
     get_template_handler, list_templates_handler, reload_templates_handler,
 };
 use crate::templates::TemplateManager;
-use crate::ws::handlers::server_console_ws_handler;
+use crate::ws::handlers::{issue_console_ticket_handler, server_console_ws_handler};
 
 /// Embedded Preact frontend assets compiled into the binary.
 #[derive(RustEmbed)]
@@ -39,6 +40,8 @@ pub struct AppState {
     pub db: DbPool,
     pub templates: TemplateManager,
     pub jwt_keys: JwtKeys,
+    /// Unredeemed console WebSocket tickets.
+    pub console_tickets: ConsoleTickets,
 }
 
 /// Builds the Axum router with API endpoints and embedded SPA fallback.
@@ -73,6 +76,10 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/api/servers/{uuid}/start", post(start_server_handler))
         .route("/api/servers/{uuid}/stop", post(stop_server_handler))
         .route("/api/servers/{uuid}/restart", post(restart_server_handler))
+        .route(
+            "/api/servers/{uuid}/console/ticket",
+            post(issue_console_ticket_handler),
+        )
         // Real-Time Console WebSockets
         .route(
             "/api/ws/servers/{uuid}/console",
@@ -166,6 +173,8 @@ async fn static_file_or_spa_handler(uri: axum::http::Uri) -> Response {
 
 #[cfg(test)]
 mod authz_tests;
+#[cfg(test)]
+mod console_ticket_tests;
 #[cfg(test)]
 mod port_tests;
 #[cfg(test)]

@@ -1,4 +1,5 @@
 import {
+  ConsoleTicket,
   CreateServerPayload,
   GameServer,
   GameTemplate,
@@ -23,6 +24,17 @@ export const setStoredToken = (token: string | null): void => {
   }
 };
 
+/** Error from the API with its HTTP status, so callers can tell permanent failures from transient ones. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
@@ -43,7 +55,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({ error: response.statusText }));
-    throw new Error(errorData.error || `HTTP error ${response.status}`);
+    throw new ApiError(errorData.error || `HTTP error ${response.status}`, response.status);
   }
 
   return response.json();
@@ -82,6 +94,8 @@ export const api = {
     request<{ success: boolean; status: string }>(`/api/servers/${uuid}/restart`, { method: 'POST' }),
   deleteServer: (uuid: string) =>
     request<{ success: boolean; deleted: string }>(`/api/servers/${uuid}`, { method: 'DELETE' }),
+  createConsoleTicket: (uuid: string) =>
+    request<ConsoleTicket>(`/api/servers/${encodeURIComponent(uuid)}/console/ticket`, { method: 'POST' }),
 
   // User Management
   getUsers: () => request<import('./types').UserListItem[]>('/api/users'),

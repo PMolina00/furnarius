@@ -130,3 +130,8 @@ export interface CreateServerPayload {
   cpu_shares?: number;
   environment?: Record<string, string>;
 }
+
+export interface ConsoleTicket {
+  ticket: string;
+  expires_in: number;
+}

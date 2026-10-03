@@ -17,6 +17,7 @@ use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 use crate::arch::HostArch;
 use crate::auth::ensure_admin_user;
 use crate::auth::secret::{jwt_secret_from_env, load_or_create_jwt_keys, DEFAULT_SECRET_FILE};
+use crate::auth::ticket::ConsoleTickets;
 use crate::db::init_db;
 use crate::docker::DockerManager;
 use crate::error::AppError;
@@ -107,6 +108,7 @@ async fn main() -> Result<(), AppError> {
         db: db_pool,
         templates: template_manager,
         jwt_keys,
+        console_tickets: ConsoleTickets::default(),
     });
 
     // 8. Configure Axum Router

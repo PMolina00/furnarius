@@ -361,6 +361,7 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 * **Contraseñas** con Argon2id y **sesiones** JWT (HMAC-SHA256) que expiran a las 24 h.
 * **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria.
 * **Clave de sesiones sin valor por defecto:** se usa `JWT_SECRET` o, si no existe, una clave aleatoria guardada en `data/jwt_secret`. Ese archivo es sensible: no lo compartas ni lo subas a Git; borrarlo cierra todas las sesiones.
+* **Consola sin tokens en la URL:** el navegador pide un ticket de un solo uso (válido 30 s y ligado a un servidor) y con él abre el WebSocket; el token de sesión nunca viaja en la URL.
 * **Contenedores aislados:** sin modo privilegiado, *capabilities* mínimas, `no-new-privileges` y límite de procesos (ver [Plantillas](#-sistema-de-plantillas-de-juegos)).
 * **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS (reverse proxy) y sin restringir quién puede llegar al puerto.
 * **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).
@@ -398,7 +399,7 @@ flowchart LR
 - [x] `JWT_SECRET` obligatoria o generada al azar y persistida con permisos `0600`; eliminar el valor por defecto.
 - [x] Autorización por rol en todos los endpoints de servidores, alineada con la documentación.
 - [ ] Límite de intentos en el login (*rate limiting*).
-- [ ] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
+- [x] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
 - [ ] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
 - [x] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
 - [ ] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).

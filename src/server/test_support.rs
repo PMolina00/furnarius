@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 use crate::arch::HostArch;
+use crate::auth::ticket::ConsoleTickets;
 use crate::auth::JwtKeys;
 use crate::db::{init_db, DbPool};
 use crate::docker::DockerManager;
@@ -61,6 +62,7 @@ pub(crate) async fn test_state() -> (Arc<AppState>, TestDir) {
         db,
         templates,
         jwt_keys: JwtKeys::from_secret(TEST_JWT_SECRET),
+        console_tickets: ConsoleTickets::default(),
     });
     (state, dir)
 }

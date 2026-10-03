@@ -1,6 +1,7 @@
 pub mod handlers;
 pub mod roles;
 pub mod secret;
+pub mod ticket;
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;

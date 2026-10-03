@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classifyLogLine, reconnectDelayMs } from './consoleLog';
+import { classifyLogLine, consoleSocketUrl, isRetryableConsoleFailure, reconnectDelayMs } from './consoleLog';
 
 describe('classifyLogLine', () => {
   it('detects panel system messages', () => {
@@ -30,5 +30,44 @@ describe('reconnectDelayMs', () => {
 
   it('adds the jitter on top of the base delay', () => {
     expect(reconnectDelayMs(0, 250)).toBe(1250);
+  });
+});
+
+describe('consoleSocketUrl', () => {
+  it('builds a ws:// URL with the ticket for plain http pages', () => {
+    expect(consoleSocketUrl({ protocol: 'http:', host: 'h:8080' }, 'u-1', 'abc')).toBe(
+      'ws://h:8080/api/ws/servers/u-1/console?ticket=abc',
+    );
+  });
+
+  it('uses wss:// on https pages', () => {
+    expect(consoleSocketUrl({ protocol: 'https:', host: 'panel.example' }, 'u-1', 'abc')).toBe(
+      'wss://panel.example/api/ws/servers/u-1/console?ticket=abc',
+    );
+  });
+
+  it('percent-encodes the server uuid and the ticket', () => {
+    expect(consoleSocketUrl({ protocol: 'http:', host: 'h' }, 'a/b', 'x y')).toBe(
+      'ws://h/api/ws/servers/a%2Fb/console?ticket=x%20y',
+    );
+  });
+
+  it('never puts a session token in the URL', () => {
+    const url = consoleSocketUrl({ protocol: 'https:', host: 'h' }, 'u-1', 'abc');
+    expect(url).not.toContain('token=');
+  });
+});
+
+describe('isRetryableConsoleFailure', () => {
+  it('retries network errors, timeouts, rate limits and server errors', () => {
+    for (const status of [undefined, 408, 429, 500, 502, 503]) {
+      expect(isRetryableConsoleFailure(status), String(status)).toBe(true);
+    }
+  });
+
+  it('gives up on permanent client errors', () => {
+    for (const status of [400, 401, 403, 404]) {
+      expect(isRetryableConsoleFailure(status), String(status)).toBe(false);
+    }
   });
 });

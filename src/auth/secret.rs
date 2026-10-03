@@ -196,7 +196,7 @@ fn create_secret_file(secret_file: &Path) -> Result<Option<Vec<u8>>, AppError> {
     Ok(Some(secret))
 }
 
-fn encode_hex(bytes: &[u8]) -> String {
+pub(crate) fn encode_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

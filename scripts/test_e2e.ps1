@@ -1,4 +1,21 @@
+#Requires -Version 7.0
 $ErrorActionPreference = "Stop"
+
+# Status code of a web cmdlet call; 200 stands for any success because every check expects a specific 4xx.
+function Get-HttpStatus([scriptblock]$Request) {
+    try { & $Request | Out-Null; return 200 } catch { return [int]$_.Exception.Response.StatusCode }
+}
+
+# Performs a real WebSocket handshake and returns 101 on upgrade, otherwise the HTTP status the server answered.
+# Needs PowerShell 7 (.NET 7+) for CollectHttpResponseDetails.
+function Get-WebSocketHandshakeStatus([string]$Url) {
+    $ws = [System.Net.WebSockets.ClientWebSocket]::new()
+    $ws.Options.CollectHttpResponseDetails = $true
+    $cts = [System.Threading.CancellationTokenSource]::new([TimeSpan]::FromSeconds(5))
+    try { $ws.ConnectAsync([Uri]$Url, $cts.Token).GetAwaiter().GetResult(); return 101 }
+    catch { return [int]$ws.HttpStatusCode }
+    finally { $ws.Dispose(); $cts.Dispose() }
+}
 
 Write-Host "==========================================" -ForegroundColor Cyan
 Write-Host "  RUNNING E2E INTEGRATION TEST SUITE     " -ForegroundColor Cyan
@@ -24,7 +41,7 @@ $binPath = "target/release/hornero.exe"
 if (-not (Test-Path $binPath)) {
     $binPath = "target/debug/hornero.exe"
 }
-Write-Host "[1/19] Spawning $binPath on port $port..." -ForegroundColor Yellow
+Write-Host "[1/22] Spawning $binPath on port $port..." -ForegroundColor Yellow
 $process = Start-Process -FilePath $binPath -PassThru -NoNewWindow
 
 $connected = $false
@@ -50,7 +67,7 @@ Write-Host "-> Daemon is online and listening!" -ForegroundColor Green
 
 try {
     # Test 1: Embedded Frontend SPA
-    Write-Host "[2/19] Testing Embedded Frontend SPA (GET /)..." -ForegroundColor Yellow
+    Write-Host "[2/22] Testing Embedded Frontend SPA (GET /)..." -ForegroundColor Yellow
     $res = Invoke-WebRequest -Uri "$baseUrl/" -UseBasicParsing
     if ($res.StatusCode -ne 200 -or -not ($res.Content -like "*Hornero*")) {
         throw "Failed: Embedded frontend did not return expected HTML"
@@ -58,7 +75,7 @@ try {
     Write-Host "-> OK: Status $($res.StatusCode), Embedded HTML served from binary memory." -ForegroundColor Green
 
     # Test 2: SPA Client-side Route Fallback
-    Write-Host "[3/19] Testing SPA Client Routing Fallback (GET /dashboard/servers)..." -ForegroundColor Yellow
+    Write-Host "[3/22] Testing SPA Client Routing Fallback (GET /dashboard/servers)..." -ForegroundColor Yellow
     $res = Invoke-WebRequest -Uri "$baseUrl/dashboard/servers" -UseBasicParsing
     if ($res.StatusCode -ne 200 -or -not ($res.Content -like "*Hornero*")) {
         throw "Failed: SPA fallback routing failed"
@@ -66,7 +83,7 @@ try {
     Write-Host "-> OK: Status $($res.StatusCode), Fallback routed correctly to index.html." -ForegroundColor Green
 
     # Test 3: Health Check Endpoint (public, liveness only)
-    Write-Host "[4/19] Testing Health Endpoint (GET /api/health)..." -ForegroundColor Yellow
+    Write-Host "[4/22] Testing Health Endpoint (GET /api/health)..." -ForegroundColor Yellow
     $health = Invoke-RestMethod -Uri "$baseUrl/api/health" -Method Get
     if ($health.status -ne "healthy" -and $health.status -ne "degraded") {
         throw "Failed: Health status is invalid: $($health.status)"
@@ -77,7 +94,7 @@ try {
     Write-Host "-> OK: Daemon Status: $($health.status), no Docker details exposed." -ForegroundColor Green
 
     # Test 4: Templates WITHOUT Token (Expect 401)
-    Write-Host "[5/19] Testing Game Templates Without Token (Expect 401)..." -ForegroundColor Yellow
+    Write-Host "[5/22] Testing Game Templates Without Token (Expect 401)..." -ForegroundColor Yellow
     $unauthTemplates = $false
     try {
         Invoke-RestMethod -Uri "$baseUrl/api/templates" -Method Get
@@ -92,7 +109,7 @@ try {
     }
 
     # Test 5: Authentication with Invalid Password (Expect 401)
-    Write-Host "[6/19] Testing Auth with Invalid Password (POST /api/auth/login)..." -ForegroundColor Yellow
+    Write-Host "[6/22] Testing Auth with Invalid Password (POST /api/auth/login)..." -ForegroundColor Yellow
     $badLoginPayload = @{ username = "admin"; password = "wrong_password" } | ConvertTo-Json
     $failedAuth = $false
     try {
@@ -106,7 +123,7 @@ try {
     }
 
     # Test 6: Authentication with Valid Password (Expect 200 + JWT Token)
-    Write-Host "[7/19] Testing Auth with Valid Password (POST /api/auth/login)..." -ForegroundColor Yellow
+    Write-Host "[7/22] Testing Auth with Valid Password (POST /api/auth/login)..." -ForegroundColor Yellow
     $loginPayload = @{ username = "admin"; password = "test_password_123" } | ConvertTo-Json
     $loginRes = Invoke-RestMethod -Uri "$baseUrl/api/auth/login" -Method Post -Body $loginPayload -ContentType "application/json"
     if (-not $loginRes.success -or -not $loginRes.token) {
@@ -116,7 +133,7 @@ try {
     Write-Host "-> OK: Successfully authenticated! Issued JWT Token: $($jwtToken.Substring(0, 25))..." -ForegroundColor Green
 
     # Test 7: Protected Route with Bearer Token (GET /api/auth/me)
-    Write-Host "[8/19] Testing Protected Profile (GET /api/auth/me)..." -ForegroundColor Yellow
+    Write-Host "[8/22] Testing Protected Profile (GET /api/auth/me)..." -ForegroundColor Yellow
     $headers = @{ Authorization = "Bearer $jwtToken" }
     $me = Invoke-RestMethod -Uri "$baseUrl/api/auth/me" -Method Get -Headers $headers
     if ($me.username -ne "admin" -or $me.role -ne "admin") {
@@ -125,7 +142,7 @@ try {
     Write-Host "-> OK: Profile verified. User ID: $($me.id), Username: $($me.username), Role: $($me.role)" -ForegroundColor Green
 
     # Test 8: Protected Route WITHOUT Token (Expect 401)
-    Write-Host "[9/19] Testing Protected Route Without Token (Expect 401)..." -ForegroundColor Yellow
+    Write-Host "[9/22] Testing Protected Route Without Token (Expect 401)..." -ForegroundColor Yellow
     $noTokenRejected = $false
     try {
         Invoke-RestMethod -Uri "$baseUrl/api/auth/me" -Method Get
@@ -138,12 +155,12 @@ try {
     }
 
     # Test 9: System Telemetry with Auth (GET /api/system)
-    Write-Host "[10/19] Testing System Telemetry (GET /api/system)..." -ForegroundColor Yellow
+    Write-Host "[10/22] Testing System Telemetry (GET /api/system)..." -ForegroundColor Yellow
     $sys = Invoke-RestMethod -Uri "$baseUrl/api/system" -Method Get -Headers $headers
     Write-Host "-> OK: Host Arch: $($sys.host_arch), OS: $($sys.os), Emulation Supported: $($sys.x86_emulation_supported), Docker Connected: $($sys.docker.connected), Docker Version: $($sys.docker.version)" -ForegroundColor Green
 
     # Test 10: List Game Templates with Auth (GET /api/templates)
-    Write-Host "[11/19] Testing Game Templates Listing (GET /api/templates)..." -ForegroundColor Yellow
+    Write-Host "[11/22] Testing Game Templates Listing (GET /api/templates)..." -ForegroundColor Yellow
     $templates = Invoke-RestMethod -Uri "$baseUrl/api/templates" -Method Get -Headers $headers
     if ($templates.Count -lt 2) {
         throw "Failed: Expected at least 2 templates loaded"
@@ -152,7 +169,7 @@ try {
     Write-Host "-> OK: Loaded $($templates.Count) templates: [$templateIds]" -ForegroundColor Green
 
     # Test 11: Resolve Specific Template with Auth (GET /api/templates/valheim)
-    Write-Host "[12/19] Testing Template Resolution (GET /api/templates/valheim)..." -ForegroundColor Yellow
+    Write-Host "[12/22] Testing Template Resolution (GET /api/templates/valheim)..." -ForegroundColor Yellow
     $valheim = Invoke-RestMethod -Uri "$baseUrl/api/templates/valheim" -Method Get -Headers $headers
     if ($valheim.template.id -ne "valheim") {
         throw "Failed: Valheim template resolution failed"
@@ -160,12 +177,12 @@ try {
     Write-Host "-> OK: Valheim resolved. Active Image: $($valheim.active_docker_image), Is Emulated: $($valheim.is_emulated), TSO Weakened: $($valheim.tso_weakened)" -ForegroundColor Green
 
     # Test 12: List Game Servers with Auth (GET /api/servers)
-    Write-Host "[13/19] Testing Game Servers List (GET /api/servers)..." -ForegroundColor Yellow
+    Write-Host "[13/22] Testing Game Servers List (GET /api/servers)..." -ForegroundColor Yellow
     $servers = Invoke-RestMethod -Uri "$baseUrl/api/servers" -Method Get -Headers $headers
     Write-Host "-> OK: Successfully retrieved servers list (Count: $($servers.Count))." -ForegroundColor Green
 
     # Test 13: List Game Servers WITHOUT Auth (Expect 401)
-    Write-Host "[14/19] Testing Game Servers List Without Auth (Expect 401)..." -ForegroundColor Yellow
+    Write-Host "[14/22] Testing Game Servers List Without Auth (Expect 401)..." -ForegroundColor Yellow
     $unauthServers = $false
     try {
         Invoke-RestMethod -Uri "$baseUrl/api/servers" -Method Get
@@ -178,7 +195,7 @@ try {
     }
 
     # Test 14: Resource Constraints Validation (POST /api/servers with RAM < minimum)
-    Write-Host "[15/19] Testing RAM Resource Limit Validation (Rule 3.2)..." -ForegroundColor Yellow
+    Write-Host "[15/22] Testing RAM Resource Limit Validation (Rule 3.2)..." -ForegroundColor Yellow
     $invalidRamPayload = @{
         name = "Low RAM Server"
         template_id = "minecraft-paper"
@@ -195,30 +212,55 @@ try {
         throw "Failed: Daemon allowed container with RAM below minimum threshold!"
     }
 
-    # Test 15: WebSocket Console Rejection without Token (GET /api/ws/servers/:uuid/console)
-    Write-Host "[16/19] Testing WebSocket Console Auth Validation (Expect 401)..." -ForegroundColor Yellow
-    $wsRejected = $false
-    try {
-        $wsReq = [System.Net.HttpWebRequest]::Create("$baseUrl/api/ws/servers/dummy-uuid/console")
-        $wsReq.GetResponse()
-    } catch {
-        $wsRejected = $true
-        Write-Host "-> OK: Correctly rejected WebSocket connection without authentication token." -ForegroundColor Green
+    # Test 15: Console ticket endpoint requires authentication
+    $unknownUuid = "00000000-0000-0000-0000-000000000000"
+    $ticketUrl = "$baseUrl/api/servers/$unknownUuid/console/ticket"
+    Write-Host "[16/22] Testing Console Ticket Without Auth (Expect 401)..." -ForegroundColor Yellow
+    $status = Get-HttpStatus { Invoke-RestMethod -Uri $ticketUrl -Method Post }
+    if ($status -ne 401) {
+        throw "Failed: Console ticket endpoint answered $status without authentication (expected 401)"
     }
-    if (-not $wsRejected) {
-        throw "Failed: Allowed unauthenticated WebSocket connection!"
-    }
+    Write-Host "-> OK: Console tickets require an authenticated session (401)." -ForegroundColor Green
 
-    # Test 16: List Users (GET /api/users)
-    Write-Host "[17/19] Testing User Listing (GET /api/users)..." -ForegroundColor Yellow
+    # Test 16: Console ticket for an unknown server (auth passes, existence is checked before issuing)
+    Write-Host "[17/22] Testing Console Ticket For Unknown Server (Expect 404)..." -ForegroundColor Yellow
+    $status = Get-HttpStatus { Invoke-RestMethod -Uri $ticketUrl -Method Post -Headers $headers }
+    if ($status -ne 404) {
+        throw "Failed: Console ticket for an unknown server answered $status (expected 404)"
+    }
+    Write-Host "-> OK: No ticket is issued for a server that does not exist (404)." -ForegroundColor Green
+
+    # Test 17: The session token in the WebSocket URL is no longer accepted
+    $wsBaseUrl = "ws://127.0.0.1:$port/api/ws/servers/$unknownUuid/console"
+    Write-Host "[18/22] Testing WebSocket Handshake With Session Token In URL (Expect 401)..." -ForegroundColor Yellow
+    $status = Get-WebSocketHandshakeStatus "$($wsBaseUrl)?token=$jwtToken"
+    if ($status -ne 401) {
+        throw "Failed: WebSocket handshake with ?token= answered $status (expected 401)"
+    }
+    Write-Host "-> OK: Session tokens in the URL are refused (401)." -ForegroundColor Green
+
+    # Test 18: WebSocket handshake with an unknown ticket and without any credential
+    Write-Host "[19/22] Testing WebSocket Handshake With Invalid Or Missing Ticket (Expect 401)..." -ForegroundColor Yellow
+    $status = Get-WebSocketHandshakeStatus "$($wsBaseUrl)?ticket=$('0' * 64)"
+    if ($status -ne 401) {
+        throw "Failed: WebSocket handshake with an unknown ticket answered $status (expected 401)"
+    }
+    $status = Get-WebSocketHandshakeStatus $wsBaseUrl
+    if ($status -ne 401) {
+        throw "Failed: WebSocket handshake without a ticket answered $status (expected 401)"
+    }
+    Write-Host "-> OK: WebSocket console refuses unknown and missing tickets (401)." -ForegroundColor Green
+
+    # Test 19: List Users (GET /api/users)
+    Write-Host "[20/22] Testing User Listing (GET /api/users)..." -ForegroundColor Yellow
     $users = Invoke-RestMethod -Uri "$baseUrl/api/users" -Method Get -Headers $headers
     if ($users.Count -lt 1 -or $users[0].username -ne "admin") {
         throw "Failed: Expected admin user in users list"
     }
     Write-Host "-> OK: Listed $($users.Count) user(s): admin ($($users[0].role))" -ForegroundColor Green
 
-    # Test 17: Create User (POST /api/users)
-    Write-Host "[18/19] Testing User Creation (POST /api/users)..." -ForegroundColor Yellow
+    # Test 20: Create User (POST /api/users)
+    Write-Host "[21/22] Testing User Creation (POST /api/users)..." -ForegroundColor Yellow
     $newUserPayload = @{
         username = "operador1"
         password = "initial_op_password_123"
@@ -231,8 +273,8 @@ try {
     $createdUserId = $createdUser.id
     Write-Host "-> OK: Created user ID=$createdUserId with role 'editor'" -ForegroundColor Green
 
-    # Test 18: Update User Password (PUT /api/users/:id/password) and Test Login
-    Write-Host "[19/19] Testing User Password Change & Login (PUT /api/users/:id/password)..." -ForegroundColor Yellow
+    # Test 21: Update User Password (PUT /api/users/:id/password) and Test Login
+    Write-Host "[22/22] Testing User Password Change & Login (PUT /api/users/:id/password)..." -ForegroundColor Yellow
     $newPassPayload = @{
         new_password = "new_op_password_456"
     } | ConvertTo-Json
@@ -261,7 +303,7 @@ try {
 
     Write-Host ""
     Write-Host "==========================================================" -ForegroundColor Green
-    Write-Host "  ALL 19 E2E INTEGRATION CHECKS PASSED WITH 100% SUCCESS! " -ForegroundColor Green
+    Write-Host "  ALL 22 E2E INTEGRATION CHECKS PASSED WITH 100% SUCCESS! " -ForegroundColor Green
     Write-Host "==========================================================" -ForegroundColor Green
 } finally {
     Write-Host "Shutting down test daemon process (PID: $($process.Id))..." -ForegroundColor Gray

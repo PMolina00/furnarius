@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { classifyLogLine, type LogLineKind, reconnectDelayMs } from '../consoleLog';
+import { ApiError, api } from '../api';
+import {
+  classifyLogLine,
+  consoleSocketUrl,
+  isRetryableConsoleFailure,
+  type LogLineKind,
+  reconnectDelayMs,
+} from '../consoleLog';
+import { errorMessage } from '../format';
 import type { StatusTone } from '../serverStatus';
 import { authToken, consoleActiveServer, templatesById } from '../state';
 import { StatusBadge } from './Badges';
@@ -33,11 +41,6 @@ function connectionBadge(state: ConnectionState, attempt: number): { tone: Statu
   }
 }
 
-function consoleSocketUrl(uuid: string, token: string): string {
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}/api/ws/servers/${uuid}/console?token=${token}`;
-}
-
 export function ConsoleModal() {
   const server = consoleActiveServer.value;
   const [logs, setLogs] = useState<string[]>([]);
@@ -53,8 +56,7 @@ export function ConsoleModal() {
   const appendLines = (lines: string[]) => setLogs((previous) => [...previous, ...lines].slice(-MAX_LOG_LINES));
 
   useEffect(() => {
-    const token = authToken.value;
-    if (!server || !token) return;
+    if (!server || !authToken.value) return;
 
     let disposed = false;
     let reconnectAttempt = 0;
@@ -63,12 +65,39 @@ export function ConsoleModal() {
     setLogs([`[Sistema] Conectando a la consola en vivo de '${server.name}'...`]);
     stickToBottomRef.current = true;
 
-    const connect = () => {
+    const scheduleReconnect = () => {
+      setConnection('disconnected');
+      const delay = reconnectDelayMs(reconnectAttempt, Math.random() * MAX_JITTER_MS);
+      reconnectAttempt += 1;
+      appendLines([
+        `[Sistema] WebSocket desconectado. Reintentando en ${(delay / 1000).toFixed(1)}s (Intento ${reconnectAttempt})...`,
+      ]);
+      reconnectTimer = setTimeout(() => void connect(), delay);
+    };
+
+    // A fresh single-use ticket is requested for every attempt, so the session token never goes into a URL.
+    const connect = async () => {
       if (disposed) return;
       setConnection(reconnectAttempt > 0 ? 'reconnecting' : 'connecting');
       setAttempt(reconnectAttempt);
 
-      const socket = new WebSocket(consoleSocketUrl(server.uuid, token));
+      let ticket: string;
+      try {
+        ({ ticket } = await api.createConsoleTicket(server.uuid));
+      } catch (error) {
+        if (disposed) return;
+        const status = error instanceof ApiError ? error.status : undefined;
+        if (isRetryableConsoleFailure(status)) {
+          scheduleReconnect();
+        } else {
+          setConnection('disconnected');
+          appendLines([`[Sistema] No se pudo abrir la consola: ${errorMessage(error, 'error desconocido')}`]);
+        }
+        return;
+      }
+      if (disposed) return;
+
+      const socket = new WebSocket(consoleSocketUrl(window.location, server.uuid, ticket));
       socket.binaryType = 'arraybuffer';
       const decoder = new TextDecoder('utf-8');
 
@@ -85,20 +114,14 @@ export function ConsoleModal() {
 
       socket.onclose = () => {
         if (disposed) return;
-        setConnection('disconnected');
-        const delay = reconnectDelayMs(reconnectAttempt, Math.random() * MAX_JITTER_MS);
-        reconnectAttempt += 1;
-        appendLines([
-          `[Sistema] WebSocket desconectado. Reintentando en ${(delay / 1000).toFixed(1)}s (Intento ${reconnectAttempt})...`,
-        ]);
-        reconnectTimer = setTimeout(connect, delay);
+        scheduleReconnect();
       };
 
       socket.onerror = () => socket.close();
       socketRef.current = socket;
     };
 
-    connect();
+    void connect();
 
     return () => {
       disposed = true;

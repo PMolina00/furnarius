@@ -69,13 +69,18 @@ const PROTECTED: &[(Method, &str, &str)] = &[
         "/api/servers/00000000-0000-0000-0000-000000000000/restart",
     ),
     (
+        Method::POST,
+        "/api/servers/{uuid}/console/ticket",
+        "/api/servers/00000000-0000-0000-0000-000000000000/console/ticket",
+    ),
+    (
         Method::GET,
         WS_ROUTE,
         "/api/ws/servers/00000000-0000-0000-0000-000000000000/console",
     ),
 ];
 
-/// Protected routes served over plain HTTP (the WebSocket route authenticates through its own query token).
+/// Protected routes served over plain HTTP (the WebSocket route authenticates through a single-use ticket).
 fn protected_http_routes() -> impl Iterator<Item = &'static (Method, &'static str, &'static str)> {
     PROTECTED
         .iter()
