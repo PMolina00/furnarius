@@ -51,6 +51,7 @@ pub async fn create_server_handler(
         cpu_shares: validated.cpu_shares,
         is_emulated: resolved.is_emulated,
         tso_weakened: resolved.tso_weakened,
+        hardening: crate::docker::ContainerHardening::for_template(template),
     };
 
     let container_id = state.docker.create_game_container(deploy_config).await?;

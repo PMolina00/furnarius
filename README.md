@@ -212,11 +212,16 @@ resources:
   default_memory_mb: 4096
   min_memory_mb: 2048
   cpu_shares: 2048
+  pids_limit: 1024             # Máximo de procesos/hilos (128–32768, por defecto 1024)
 log_parser:
   ready_pattern: "Game server connected"
+security:
+  extra_capabilities: []        # Opcional: NET_BIND_SERVICE, AUDIT_WRITE o SYS_CHROOT
 ```
 
 **Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`. Un puerto del host no puede usarlo otro servidor: el despliegue se rechaza con HTTP 409, sea cual sea el protocolo.
+
+**Aislamiento.** Cada contenedor se crea sin modo privilegiado, sin red ni PID del host y sin montar el socket de Docker; se eliminan todas las *capabilities* salvo `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID` y `SETUID` (las imágenes arrancan como root para ajustar los permisos de sus datos; la de Minecraft pasa después a un usuario sin privilegios, mientras que la de Valheim sigue como root dentro del contenedor, sujeta a estas mismas restricciones), se activa `no-new-privileges` y se limita el número de procesos con `resources.pids_limit`. Una plantilla solo puede pedir `NET_BIND_SERVICE`, `AUDIT_WRITE` o `SYS_CHROOT` en `security.extra_capabilities`; cualquier otro valor invalida la plantilla. Los contenedores creados con versiones anteriores no cambian hasta volver a desplegarlos.
 
 ---
 
@@ -356,6 +361,7 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 * **Contraseñas** con Argon2id y **sesiones** JWT (HMAC-SHA256) que expiran a las 24 h.
 * **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria.
 * **Clave de sesiones sin valor por defecto:** se usa `JWT_SECRET` o, si no existe, una clave aleatoria guardada en `data/jwt_secret`. Ese archivo es sensible: no lo compartas ni lo subas a Git; borrarlo cierra todas las sesiones.
+* **Contenedores aislados:** sin modo privilegiado, *capabilities* mínimas, `no-new-privileges` y límite de procesos (ver [Plantillas](#-sistema-de-plantillas-de-juegos)).
 * **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS (reverse proxy) y sin restringir quién puede llegar al puerto.
 * **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).
 
@@ -394,7 +400,7 @@ flowchart LR
 - [ ] Límite de intentos en el login (*rate limiting*).
 - [ ] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
 - [ ] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
-- [ ] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
+- [x] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
 - [ ] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
 - [ ] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.
 - [ ] CI, Dependabot y auditoría de dependencias en verde.

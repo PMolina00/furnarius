@@ -40,6 +40,7 @@ resources:
   default_memory_mb: 4096
   min_memory_mb: 2048
   cpu_shares: 2048
+  pids_limit: 1024
 log_parser:
   ready_pattern: "Game server connected"
   crash_pattern: "CrashHandler"

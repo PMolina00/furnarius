@@ -55,6 +55,13 @@ export interface ResourceLimits {
   default_memory_mb: number;
   min_memory_mb: number;
   cpu_shares: number;
+  pids_limit: number;
+}
+
+export type ExtraCapability = 'NET_BIND_SERVICE' | 'AUDIT_WRITE' | 'SYS_CHROOT';
+
+export interface TemplateSecurity {
+  extra_capabilities: ExtraCapability[];
 }
 
 export interface EmulationConfig {
@@ -78,6 +85,7 @@ export interface GameTemplate {
   ports: PortMapping[];
   environment: Record<string, EnvVariable>;
   resources: ResourceLimits;
+  security: TemplateSecurity;
 }
 
 export interface ResolvedTemplateView {

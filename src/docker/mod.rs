@@ -2,7 +2,7 @@ use bollard::container::{
     Config, CreateContainerOptions, InspectContainerOptions, LogOutput, LogsOptions,
     RemoveContainerOptions, RestartContainerOptions, StartContainerOptions, StopContainerOptions,
 };
-use bollard::models::{HostConfig, PortBinding, PortMap, RestartPolicy, RestartPolicyNameEnum};
+use bollard::models::{PortBinding, PortMap};
 use bollard::system::Version;
 use bollard::Docker;
 use futures_util::Stream;
@@ -11,6 +11,10 @@ use tracing::info;
 
 use crate::error::AppError;
 use crate::servers::ports::PublishedPort;
+
+mod hardening;
+
+pub use hardening::ContainerHardening;
 
 /// Docker `ExposedPorts` and `HostConfig.PortBindings`: each container port (`"{container}/{proto}"`) is
 /// forwarded from its host port on every IPv4 interface.
@@ -62,6 +66,7 @@ pub struct ContainerDeployConfig<'a> {
     pub cpu_shares: u32,
     pub is_emulated: bool,
     pub tso_weakened: bool,
+    pub hardening: ContainerHardening<'a>,
 }
 
 impl DockerManager {
@@ -121,8 +126,8 @@ impl DockerManager {
         Ok(())
     }
 
-    /// Creates a dedicated game server container based on template specifications.
-    /// Strictly injects resource constraints (Rule 3.2: RAM limits and CPU shares).
+    /// Creates the game container with the template's resource limits and the isolation settings of
+    /// `game_host_config`.
     pub async fn create_game_container(
         &self,
         config: ContainerDeployConfig<'_>,
@@ -147,18 +152,12 @@ impl DockerManager {
             env_list.push("FEX_TSO_ENABLED=0".to_string());
         }
 
-        // Rule 3.2: Abusive Resource Management
-        // Hard RAM limits to prevent OS OOM killer from terminating the host or the Rust daemon
-        let host_config = HostConfig {
-            port_bindings: Some(port_bindings),
-            memory: Some(memory_bytes),
-            cpu_shares: Some(i64::from(config.cpu_shares)),
-            restart_policy: Some(RestartPolicy {
-                name: Some(RestartPolicyNameEnum::UNLESS_STOPPED),
-                maximum_retry_count: None,
-            }),
-            ..Default::default()
-        };
+        let host_config = hardening::game_host_config(
+            port_bindings,
+            memory_bytes,
+            config.cpu_shares,
+            config.hardening,
+        );
 
         let container_config = Config {
             image: Some(config.image.to_string()),

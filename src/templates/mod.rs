@@ -234,4 +234,63 @@ mod tests {
         assert_eq!(arm_res.emulation_layer.as_deref(), Some("fex-emu"));
         assert!(arm_res.tso_weakened);
     }
+
+    /// A complete template that differs only in its id and the capabilities it requests.
+    fn template_requesting(id: &str, capability: &str) -> String {
+        format!(
+            "id: {id}
+name: Capability test
+description: Requests {capability}
+images:
+  amd64: example/test-game:1.0
+ports:
+  - port: 27015
+    protocol: udp
+    description: game
+security:
+  extra_capabilities: [{capability}]
+"
+        )
+    }
+
+    #[tokio::test]
+    async fn template_requesting_a_forbidden_capability_is_skipped_without_affecting_others() {
+        let dir = crate::server::test_support::TestDir::new();
+        let path = |name: &str| dir.path().join(name);
+        // Writing the shipped templates first keeps the directory non-empty, so seeding cannot mask the result.
+        std::fs::write(
+            path("minecraft-paper.yaml"),
+            include_str!("../../templates/minecraft-paper.yaml"),
+        )
+        .unwrap();
+        std::fs::write(
+            path("valheim.yaml"),
+            include_str!("../../templates/valheim.yaml"),
+        )
+        .unwrap();
+        std::fs::write(
+            path("bad.yaml"),
+            template_requesting("bad-caps", "SYS_ADMIN"),
+        )
+        .unwrap();
+        std::fs::write(
+            path("allowed.yaml"),
+            template_requesting("allowed-caps", "NET_BIND_SERVICE"),
+        )
+        .unwrap();
+
+        let manager = TemplateManager::init(dir.path().to_str().unwrap())
+            .await
+            .unwrap();
+
+        assert!(manager.get("bad-caps").await.is_none());
+        assert!(manager.get("minecraft-paper").await.is_some());
+        assert!(manager.get("valheim").await.is_some());
+        let allowed = manager.get("allowed-caps").await.unwrap();
+        assert_eq!(
+            allowed.security.extra_capabilities,
+            vec![crate::templates::model::ExtraCapability::NetBindService]
+        );
+        assert_eq!(manager.list().await.len(), 3);
+    }
 }
