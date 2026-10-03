@@ -15,7 +15,7 @@ futures-util = "0.3"
 
 # Web Framework
 axum = { version = "0.8", features = ["ws", "macros"] }
-tower-http = { version = "0.6", features = ["cors", "trace"] }
+tower-http = { version = "0.7", features = ["cors", "trace"] }
 
 # Docker API (pure socket/HTTP, zero shell commands)
 bollard = "0.18"
