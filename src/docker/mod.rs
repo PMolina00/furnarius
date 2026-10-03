@@ -58,6 +58,12 @@ impl DockerManager {
         Ok(version_info)
     }
 
+    /// Total RAM of the Docker host (the machine that runs the containers), from the Engine API `/info`.
+    pub async fn host_memory_bytes(&self) -> Result<u64, AppError> {
+        let info = self.client.info().await?;
+        host_memory_bytes_from_info(info.mem_total)
+    }
+
     /// Access the underlying Bollard Docker client for container lifecycle operations.
     #[allow(dead_code)]
     pub fn client(&self) -> &Docker {
@@ -100,6 +106,9 @@ impl DockerManager {
         &self,
         config: ContainerDeployConfig<'_>,
     ) -> Result<String, AppError> {
+        // Fail before any Docker side effect (e.g. a multi-GB image pull) if the limit cannot be represented.
+        let memory_bytes = memory_mb_to_bytes(config.memory_mb)?;
+
         // Ensure image exists locally or pull it from the registry
         self.ensure_image_exists(config.image).await?;
 
@@ -134,11 +143,10 @@ impl DockerManager {
 
         // Rule 3.2: Abusive Resource Management
         // Hard RAM limits to prevent OS OOM killer from terminating the host or the Rust daemon
-        let memory_bytes = (config.memory_mb * 1024 * 1024) as i64;
         let host_config = HostConfig {
             port_bindings: Some(port_bindings),
             memory: Some(memory_bytes),
-            cpu_shares: Some(config.cpu_shares as i64),
+            cpu_shares: Some(i64::from(config.cpu_shares)),
             restart_policy: Some(RestartPolicy {
                 name: Some(RestartPolicyNameEnum::UNLESS_STOPPED),
                 maximum_retry_count: None,
@@ -268,5 +276,103 @@ impl DockerManager {
         };
 
         self.client.logs(container_id_or_name, Some(options))
+    }
+}
+
+/// Converts a memory limit in MiB to bytes for Docker's `HostConfig.memory` (i64),
+/// failing instead of overflowing or wrapping negative.
+pub(crate) fn memory_mb_to_bytes(memory_mb: u64) -> Result<i64, AppError> {
+    memory_mb
+        .checked_mul(1024 * 1024)
+        .and_then(|bytes| i64::try_from(bytes).ok())
+        .ok_or_else(|| AppError::BadRequest("Memory limit is too large".into()))
+}
+
+/// Converts `SystemInfo.mem_total` into a usable bound; missing or non-positive values fail closed.
+pub(crate) fn host_memory_bytes_from_info(mem_total: Option<i64>) -> Result<u64, AppError> {
+    // Deploying without a known ceiling would reintroduce unbounded memory limits, so refuse instead.
+    mem_total
+        .filter(|bytes| *bytes > 0)
+        .and_then(|bytes| u64::try_from(bytes).ok())
+        .ok_or_else(|| {
+            AppError::Internal("Could not determine the Docker host's total memory".into())
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOST_MEMORY_ERROR: &str = "Could not determine the Docker host's total memory";
+
+    fn assert_memory_too_large(result: Result<i64, AppError>) {
+        assert!(
+            matches!(result, Err(AppError::BadRequest(_))),
+            "expected BadRequest, got {result:?}"
+        );
+    }
+
+    fn assert_host_memory_unknown(result: Result<u64, AppError>) {
+        assert!(
+            matches!(result, Err(AppError::Internal(ref m)) if m.contains(HOST_MEMORY_ERROR)),
+            "expected Internal host-memory error, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn memory_mb_to_bytes_converts_small_values() {
+        assert_eq!(memory_mb_to_bytes(0).unwrap(), 0);
+        assert_eq!(memory_mb_to_bytes(2048).unwrap(), 2_147_483_648);
+    }
+
+    #[test]
+    fn memory_mb_to_bytes_converts_one_tebibyte() {
+        assert_eq!(memory_mb_to_bytes(1_048_576).unwrap(), 1_099_511_627_776);
+    }
+
+    // Regression: the old `memory_mb * 1024 * 1024` overflowed.
+    #[test]
+    fn memory_mb_to_bytes_rejects_u64_max_without_panicking() {
+        assert_memory_too_large(memory_mb_to_bytes(u64::MAX));
+    }
+
+    // Regression: smallest value whose product overflows u64.
+    #[test]
+    fn memory_mb_to_bytes_rejects_smallest_u64_overflow() {
+        assert_memory_too_large(memory_mb_to_bytes(u64::MAX / (1024 * 1024) + 1));
+    }
+
+    // Regression: the old `as i64` cast turned 2^63 bytes negative.
+    #[test]
+    fn memory_mb_to_bytes_rejects_product_that_does_not_fit_i64() {
+        assert_memory_too_large(memory_mb_to_bytes(8_796_093_022_208));
+        assert_eq!(
+            memory_mb_to_bytes(8_796_093_022_207).unwrap(),
+            i64::MAX - 1_048_575
+        );
+    }
+
+    #[test]
+    fn host_memory_missing_fails_closed() {
+        assert_host_memory_unknown(host_memory_bytes_from_info(None));
+    }
+
+    #[test]
+    fn host_memory_non_positive_fails_closed() {
+        for mem_total in [0, -1, i64::MIN] {
+            assert_host_memory_unknown(host_memory_bytes_from_info(Some(mem_total)));
+        }
+    }
+
+    #[test]
+    fn host_memory_positive_values_are_returned_unchanged() {
+        assert_eq!(
+            host_memory_bytes_from_info(Some(8_589_934_592)).unwrap(),
+            8_589_934_592
+        );
+        assert_eq!(
+            host_memory_bytes_from_info(Some(i64::MAX)).unwrap(),
+            i64::MAX as u64
+        );
     }
 }
