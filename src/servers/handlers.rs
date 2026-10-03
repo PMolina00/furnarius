@@ -3,7 +3,6 @@ use axum::Json;
 use chrono::Utc;
 use serde_json::json;
 use sqlx::Row;
-use std::collections::HashMap;
 use std::sync::Arc;
 use tracing::info;
 use uuid::Uuid;
@@ -12,6 +11,7 @@ use crate::auth::AuthUser;
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::model::{CreateServerRequest, GameServer, GameServerDetailed};
+use crate::servers::validation;
 use crate::templates::model::PortMapping;
 
 /// Handler for POST /api/servers - Deploys a new game server container
@@ -27,39 +27,17 @@ pub async fn create_server_handler(
         .await?;
     let template = &resolved.template;
 
-    // 2. Determine container ports
-    let default_port = template.ports.first().map(|p| p.port).unwrap_or(25565);
-    let port = payload.port.unwrap_or(default_port);
-
-    // 3. Determine resource limits (Rule 3.2: RAM limits and CPU shares)
-    let memory_mb = payload
-        .memory_mb
-        .unwrap_or(template.resources.default_memory_mb);
-    if memory_mb < template.resources.min_memory_mb {
-        return Err(AppError::BadRequest(format!(
-            "Specified RAM ({} MB) is below template minimum ({} MB)",
-            memory_mb, template.resources.min_memory_mb
-        )));
-    }
-    let cpu_shares = payload.cpu_shares.unwrap_or(template.resources.cpu_shares);
-
-    // 4. Merge environment variables with defaults
-    let mut env_map = HashMap::new();
-    for (k, v) in &template.environment {
-        env_map.insert(k.clone(), v.default.clone());
-    }
-    if let Some(user_env) = payload.environment {
-        for (k, v) in user_env {
-            env_map.insert(k, v);
-        }
-    }
+    // 2. Validate and bound every input before any container-mutating Docker call
+    //    (Rule 3.3; the memory ceiling comes from the Docker host's RAM, Rule 2.5)
+    let host_memory_bytes = state.docker.host_memory_bytes().await?;
+    let validated = validation::validate_create_request(&payload, template, host_memory_bytes)?;
 
     let server_uuid = Uuid::new_v4().to_string();
     let container_name = format!("hornero-{}", &server_uuid[..8]);
 
     // Construct port mappings for container creation
     let ports = vec![PortMapping {
-        port,
+        port: validated.port,
         protocol: template
             .ports
             .first()
@@ -68,14 +46,14 @@ pub async fn create_server_handler(
         description: "Primary Game Port".to_string(),
     }];
 
-    // 5. Create container in Docker daemon (Rule 2.1: pure API, Rule 3.1 & 3.2: arch & limits)
+    // 3. Create container in Docker daemon (Rule 2.1: pure API, Rule 3.1 & 3.2: arch & limits)
     let deploy_config = crate::docker::ContainerDeployConfig {
         name: &container_name,
         image: &resolved.active_docker_image,
         ports: &ports,
-        env_vars: &env_map,
-        memory_mb,
-        cpu_shares,
+        env_vars: &validated.environment,
+        memory_mb: validated.memory_mb,
+        cpu_shares: validated.cpu_shares,
         is_emulated: resolved.is_emulated,
         tso_weakened: resolved.tso_weakened,
     };
@@ -83,11 +61,13 @@ pub async fn create_server_handler(
     let container_id = state.docker.create_game_container(deploy_config).await?;
 
     let now = Utc::now().to_rfc3339();
-    let env_json = serde_json::to_value(&env_map)
+    let env_json = serde_json::to_value(&validated.environment)
         .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
     let env_str = env_json.to_string();
+    let memory_mb_db = i64::try_from(validated.memory_mb)
+        .map_err(|_| AppError::Internal("Memory limit out of range".into()))?;
 
-    // 6. Persist in SQLite
+    // 4. Persist in SQLite
     let row_id: i64 = sqlx::query(
         r#"
         INSERT INTO servers (uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares, environment, created_at, updated_at)
@@ -96,12 +76,12 @@ pub async fn create_server_handler(
         "#,
     )
     .bind(&server_uuid)
-    .bind(&payload.name)
+    .bind(&validated.name)
     .bind(&payload.template_id)
     .bind(&container_id)
-    .bind(port as i64)
-    .bind(memory_mb as i64)
-    .bind(cpu_shares as i64)
+    .bind(i64::from(validated.port))
+    .bind(memory_mb_db)
+    .bind(i64::from(validated.cpu_shares))
     .bind(&env_str)
     .bind(&now)
     .bind(&now)
@@ -109,18 +89,18 @@ pub async fn create_server_handler(
     .await?
     .get("id");
 
-    info!(uuid = %server_uuid, name = %payload.name, "Game server registered in database");
+    info!(uuid = %server_uuid, name = %validated.name, "Game server registered in database");
 
     let server = GameServer {
         id: row_id,
         uuid: server_uuid,
-        name: payload.name,
+        name: validated.name,
         template_id: payload.template_id,
         container_id: Some(container_id),
         status: "created".to_string(),
-        port,
-        memory_mb,
-        cpu_shares,
+        port: validated.port,
+        memory_mb: validated.memory_mb,
+        cpu_shares: validated.cpu_shares,
         environment: env_json,
         created_at: now.clone(),
         updated_at: now,
