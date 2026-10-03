@@ -86,8 +86,6 @@ fn protected_http_routes() -> impl Iterator<Item = &'static (Method, &'static st
 fn sign_claims(exp: i64, secret: &[u8]) -> String {
     let claims = Claims {
         sub: 1,
-        username: "admin".into(),
-        role: "admin".into(),
         exp: exp as usize,
     };
     encode(
@@ -100,7 +98,7 @@ fn sign_claims(exp: i64, secret: &[u8]) -> String {
 
 async fn admin_bearer(state: &Arc<AppState>) -> String {
     let id = insert_user(&state.db, "admin", "admin").await;
-    let token = generate_jwt(id, "admin", "admin", &state.jwt_keys).unwrap();
+    let token = generate_jwt(id, &state.jwt_keys).unwrap();
     format!("Bearer {token}")
 }
 

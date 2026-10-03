@@ -54,7 +54,8 @@
 * 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria; `hornero reset-password` permite recuperar el acceso.
 * 👥 **Roles:**
   * `admin`: acceso total, incluida la gestión de usuarios.
-  * `editor`: opera y despliega servidores. *Hoy la API no restringe más acciones por rol; afinarlo está en la [hoja de ruta](#️-hoja-de-ruta).*
+  * `editor`: despliega, inicia, detiene y reinicia servidores, usa la consola y ve las plantillas y la información del sistema. No puede eliminar servidores, recargar plantillas ni gestionar usuarios.
+  * El servidor comprueba el rol en cada petición leyéndolo de la base de datos: borrar o degradar a un usuario surte efecto de inmediato, aunque su sesión siga abierta.
 * 📥 **Auto-pull de imágenes:** si la imagen de la plantilla no existe localmente, se descarga del registro (GHCR, Docker Hub) antes de crear el contenedor.
 * 📊 **Límites de recursos estrictos:** cada contenedor se crea con límite duro de RAM y `cpu_shares`.
 * ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat y reconexión automática. *El envío de comandos al contenedor está en desarrollo.*
@@ -382,7 +383,7 @@ flowchart LR
 ### 🔒 v0.2 — Lista para publicar *(bloqueante antes de recomendar su uso)*
 
 - [x] `JWT_SECRET` obligatoria o generada al azar y persistida con permisos `0600`; eliminar el valor por defecto.
-- [ ] Autorización por rol en todos los endpoints de servidores, alineada con la documentación.
+- [x] Autorización por rol en todos los endpoints de servidores, alineada con la documentación.
 - [ ] Límite de intentos en el login (*rate limiting*).
 - [ ] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
 - [ ] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.

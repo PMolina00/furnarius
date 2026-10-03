@@ -1,4 +1,5 @@
 pub mod handlers;
+pub mod roles;
 pub mod secret;
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
@@ -9,27 +10,48 @@ use chrono::{Duration, Utc};
 use jsonwebtoken::{decode, encode, Header, Validation};
 use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
+use sqlx::Row;
 use std::sync::Arc;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::db::DbPool;
 use crate::error::AppError;
 use crate::server::AppState;
 
+pub use roles::{Permission, Role};
 pub use secret::JwtKeys;
 
-/// JWT Claims payload.
+/// JWT Claims payload. The token only proves who the caller is; username and role are read from the
+/// database on every request so that deleting or demoting a user takes effect immediately.
+/// Tokens issued before this shape still decode (unknown fields are ignored) and their extra claims are never read.
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Claims {
     pub sub: i64,
-    pub username: String,
-    pub role: String,
     pub exp: usize,
+}
+
+/// Caller identity and role, always read from the database (the token only proves `sub`).
+#[derive(Debug, Clone)]
+pub struct CurrentUser {
+    pub id: i64,
+    pub username: String,
+    pub role: Role,
+}
+
+impl CurrentUser {
+    /// Fails with 403 when the caller's role does not grant `permission`.
+    pub fn require(&self, permission: Permission) -> Result<(), AppError> {
+        if self.role.allows(permission) {
+            Ok(())
+        } else {
+            Err(AppError::Forbidden("Insufficient permissions".into()))
+        }
+    }
 }
 
 /// Extractor to protect authenticated Axum routes.
 #[derive(Debug, Clone)]
-pub struct AuthUser(pub Claims);
+pub struct AuthUser(pub CurrentUser);
 
 impl FromRequestParts<Arc<AppState>> for AuthUser {
     type Rejection = AppError;
@@ -48,19 +70,42 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
             AppError::Auth("Invalid Authorization header format. Expected 'Bearer <token>'".into())
         })?;
 
-        let claims = verify_jwt(token, &state.jwt_keys)?;
-
-        Ok(AuthUser(claims))
+        authenticate_token(token, state).await.map(AuthUser)
     }
 }
 
+/// Verifies the token and resolves the caller from the database.
+pub async fn authenticate_token(token: &str, state: &AppState) -> Result<CurrentUser, AppError> {
+    let claims = verify_jwt(token, &state.jwt_keys)?;
+    load_current_user(&state.db, claims.sub).await
+}
+
+/// Loads the caller's current username and role (primary-key lookup, one per request).
+/// A missing row means the account was deleted after the token was issued, so the session is no longer valid.
+pub async fn load_current_user(db: &DbPool, user_id: i64) -> Result<CurrentUser, AppError> {
+    let row = sqlx::query("SELECT username, role FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| AppError::Auth("Session is no longer valid".into()))?;
+
+    let username: String = row.try_get("username")?;
+    let stored_role: String = row.try_get("role")?;
+
+    let role = Role::parse(&stored_role).ok_or_else(|| {
+        warn!(user_id, "User has an unrecognized role; access denied");
+        AppError::Forbidden("Account role is not recognized".into())
+    })?;
+
+    Ok(CurrentUser {
+        id: user_id,
+        username,
+        role,
+    })
+}
+
 /// Generates a signed JWT valid for 24 hours.
-pub fn generate_jwt(
-    user_id: i64,
-    username: &str,
-    role: &str,
-    keys: &JwtKeys,
-) -> Result<String, AppError> {
+pub fn generate_jwt(user_id: i64, keys: &JwtKeys) -> Result<String, AppError> {
     let expiration = Utc::now()
         .checked_add_signed(Duration::hours(24))
         .ok_or_else(|| AppError::Internal("Timestamp calculation overflow".into()))?
@@ -68,8 +113,6 @@ pub fn generate_jwt(
 
     let claims = Claims {
         sub: user_id,
-        username: username.to_string(),
-        role: role.to_string(),
         exp: expiration,
     };
 
@@ -132,10 +175,11 @@ pub async fn ensure_admin_user(pool: &DbPool) -> Result<(), AppError> {
         let now = Utc::now().to_rfc3339();
 
         sqlx::query(
-            "INSERT INTO users (username, password_hash, role, created_at, updated_at) VALUES (?, ?, 'admin', ?, ?)",
+            "INSERT INTO users (username, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
         )
         .bind(&default_username)
         .bind(&password_hash)
+        .bind(Role::Admin.as_str())
         .bind(&now)
         .bind(&now)
         .execute(pool)
@@ -194,14 +238,61 @@ mod tests {
     #[test]
     fn test_jwt_generation_and_validation() {
         let secret = JwtKeys::from_secret(b"test_jwt_secret_key_123456789_abcdef");
-        let token = generate_jwt(1, "tester", "admin", &secret).unwrap();
+        let token = generate_jwt(1, &secret).unwrap();
 
         let claims = verify_jwt(&token, &secret).unwrap();
         assert_eq!(claims.sub, 1);
-        assert_eq!(claims.username, "tester");
-        assert_eq!(claims.role, "admin");
 
         let bad_secret = JwtKeys::from_secret(b"invalid_secret_key_invalid_secret_key");
         assert!(verify_jwt(&token, &bad_secret).is_err());
+    }
+
+    fn user_with(role: Role) -> CurrentUser {
+        CurrentUser {
+            id: 7,
+            username: "someone".into(),
+            role,
+        }
+    }
+
+    #[test]
+    fn require_allows_granted_and_forbids_denied_permissions() {
+        assert!(user_with(Role::Editor)
+            .require(Permission::OperateServer)
+            .is_ok());
+        assert!(user_with(Role::Admin)
+            .require(Permission::DeleteServer)
+            .is_ok());
+
+        for denied in [
+            Permission::DeleteServer,
+            Permission::ReloadTemplates,
+            Permission::ManageUsers,
+        ] {
+            let result = user_with(Role::Editor).require(denied);
+            assert!(
+                matches!(result, Err(AppError::Forbidden(_))),
+                "editor / {denied:?} must be Forbidden, got {result:?}"
+            );
+        }
+    }
+
+    /// The token must carry identity only; role and username come from the database on every request.
+    #[test]
+    fn generated_token_carries_only_subject_and_expiry() {
+        let keys = JwtKeys::from_secret(b"test_jwt_secret_key_123456789_abcdef");
+        let token = generate_jwt(42, &keys).unwrap();
+
+        let payload =
+            decode::<serde_json::Value>(&token, keys.decoding_key(), &Validation::default())
+                .unwrap()
+                .claims;
+        assert_eq!(payload["sub"], serde_json::json!(42));
+        assert!(payload["exp"].is_u64(), "exp missing: {payload}");
+        assert!(payload.get("role").is_none(), "role leaked: {payload}");
+        assert!(
+            payload.get("username").is_none(),
+            "username leaked: {payload}"
+        );
     }
 }

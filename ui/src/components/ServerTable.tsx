@@ -1,7 +1,7 @@
 import { cpuPriorityLabel, emulationLabel, formatMemory } from '../format';
 import { runServerAction } from '../serverActions';
 import type { ServerStatusView } from '../serverStatus';
-import { consoleActiveServer } from '../state';
+import { consoleActiveServer, isAdmin } from '../state';
 import type { GameServer, GameTemplate } from '../types';
 import { StatusBadge, Tag } from './Badges';
 import { IconButton } from './Button';
@@ -35,13 +35,16 @@ function RowActions({ server, status }: Pick<ServerRowData, 'server' | 'status'>
         />
       )}
       <IconButton icon="terminal" label="Abrir consola" onClick={() => (consoleActiveServer.value = server)} />
-      <IconButton
-        icon="trash"
-        label="Eliminar"
-        disabled={disabled}
-        className="hover:text-err"
-        onClick={() => runServerAction(server, 'delete')}
-      />
+      {/* Mirrors the server-side DeleteServer permission (admins only); hiding it is UX, the API enforces it. */}
+      {isAdmin.value && (
+        <IconButton
+          icon="trash"
+          label="Eliminar"
+          disabled={disabled}
+          className="hover:text-err"
+          onClick={() => runServerAction(server, 'delete')}
+        />
+      )}
     </div>
   );
 }

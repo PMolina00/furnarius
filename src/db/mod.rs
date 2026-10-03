@@ -40,13 +40,16 @@ pub async fn init_db(database_url: &str) -> Result<DbPool, AppError> {
 
 /// Applies required database schemas and tables.
 async fn run_migrations(pool: &DbPool) -> Result<(), AppError> {
+    // `users.role` has no default so that a new insert can never silently create an administrator.
+    // Existing databases keep the old `DEFAULT 'admin'` because `CREATE TABLE IF NOT EXISTS` does not alter them;
+    // that is harmless since every insert sets the role explicitly and unrecognized values are denied when parsed.
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT NOT NULL UNIQUE,
             password_hash TEXT NOT NULL,
-            role TEXT NOT NULL DEFAULT 'admin',
+            role TEXT NOT NULL,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         );
@@ -72,4 +75,33 @@ async fn run_migrations(pool: &DbPool) -> Result<(), AppError> {
 
     info!("SQLite schema verified successfully");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh schema must reject a user without an explicit role instead of defaulting it to administrator.
+    #[tokio::test]
+    async fn new_schema_has_no_default_role() {
+        let pool = init_db("sqlite::memory:").await.unwrap();
+        let now = chrono::Utc::now().to_rfc3339();
+
+        let result = sqlx::query(
+            "INSERT INTO users (username, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?)",
+        )
+        .bind("no-role")
+        .bind("hash")
+        .bind(&now)
+        .bind(&now)
+        .execute(&pool)
+        .await;
+
+        assert!(result.is_err(), "insert without role must fail");
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+    }
 }

@@ -12,9 +12,10 @@ use crate::auth::handlers::{
     change_password_handler, create_user_handler, delete_user_handler, list_users_handler,
     login_handler, me_handler,
 };
-use crate::auth::{AuthUser, JwtKeys};
+use crate::auth::{AuthUser, JwtKeys, Permission};
 use crate::db::DbPool;
 use crate::docker::DockerManager;
+use crate::error::AppError;
 use crate::servers::handlers::{
     create_server_handler, delete_server_handler, get_server_handler, list_servers_handler,
     restart_server_handler, start_server_handler, stop_server_handler,
@@ -95,9 +96,11 @@ async fn health_check_handler(State(state): State<Arc<AppState>>) -> Json<serde_
 
 /// System info handler providing architecture telemetry and Docker daemon details.
 async fn system_info_handler(
-    _auth: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
+) -> Result<Json<serde_json::Value>, AppError> {
+    user.require(Permission::ViewSystem)?;
+
     let docker_info = match state.docker.check_health().await {
         Ok(v) => json!({
             "connected": true,
@@ -112,13 +115,13 @@ async fn system_info_handler(
         }),
     };
 
-    Json(json!({
+    Ok(Json(json!({
         "host_arch": state.arch.as_str(),
         "x86_emulation_supported": state.arch.requires_x86_emulation(),
         "kernel_arch": std::env::consts::ARCH,
         "os": std::env::consts::OS,
         "docker": docker_info,
-    }))
+    })))
 }
 
 /// Serves static assets directly from the embedded binary with SPA fallback for client routing.
@@ -162,6 +165,8 @@ async fn static_file_or_spa_handler(uri: axum::http::Uri) -> Response {
 }
 
 #[cfg(test)]
-mod test_support;
+mod authz_tests;
+#[cfg(test)]
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;

@@ -7,7 +7,7 @@ use sqlx::Row;
 use std::sync::Arc;
 use tracing::info;
 
-use crate::auth::{generate_jwt, hash_password, verify_password, AuthUser};
+use crate::auth::{generate_jwt, hash_password, verify_password, AuthUser, Permission, Role};
 use crate::error::AppError;
 use crate::server::AppState;
 
@@ -74,7 +74,7 @@ pub async fn login_handler(
         return Err(AppError::Auth("Invalid username or password".into()));
     }
 
-    let token = generate_jwt(id, &username, &role, &state.jwt_keys)?;
+    let token = generate_jwt(id, &state.jwt_keys)?;
 
     Ok(Json(LoginResponse {
         success: true,
@@ -84,24 +84,20 @@ pub async fn login_handler(
 }
 
 /// Handler for GET /api/auth/me
-pub async fn me_handler(auth_user: AuthUser) -> Result<Json<UserInfo>, AppError> {
+pub async fn me_handler(AuthUser(user): AuthUser) -> Result<Json<UserInfo>, AppError> {
     Ok(Json(UserInfo {
-        id: auth_user.0.sub,
-        username: auth_user.0.username,
-        role: auth_user.0.role,
+        id: user.id,
+        username: user.username,
+        role: user.role.as_str().into(),
     }))
 }
 
 /// Handler for GET /api/users - List users (Admin only)
 pub async fn list_users_handler(
-    auth_user: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<UserListItem>>, AppError> {
-    if auth_user.0.role != "admin" {
-        return Err(AppError::Auth(
-            "Administrator privileges required to list users".into(),
-        ));
-    }
+    user.require(Permission::ManageUsers)?;
 
     let rows =
         sqlx::query("SELECT id, username, role, created_at, updated_at FROM users ORDER BY id ASC")
@@ -124,22 +120,14 @@ pub async fn list_users_handler(
 
 /// Handler for POST /api/users - Create new user with role (Admin only)
 pub async fn create_user_handler(
-    auth_user: AuthUser,
+    AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Json(payload): Json<CreateUserRequest>,
 ) -> Result<Json<UserListItem>, AppError> {
-    if auth_user.0.role != "admin" {
-        return Err(AppError::Auth(
-            "Administrator privileges required to create users".into(),
-        ));
-    }
+    user.require(Permission::ManageUsers)?;
 
-    let role = payload.role.to_lowercase();
-    if role != "admin" && role != "editor" {
-        return Err(AppError::BadRequest(
-            "Role must be 'admin' or 'editor'".into(),
-        ));
-    }
+    let role = Role::parse(&payload.role.to_lowercase())
+        .ok_or_else(|| AppError::BadRequest("Role must be 'admin' or 'editor'".into()))?;
 
     if payload.username.trim().is_empty() {
         return Err(AppError::BadRequest("Username cannot be empty".into()));
@@ -159,7 +147,7 @@ pub async fn create_user_handler(
     )
     .bind(payload.username.trim())
     .bind(&password_hash)
-    .bind(&role)
+    .bind(role.as_str())
     .bind(&now)
     .bind(&now)
     .execute(&state.db)
@@ -168,11 +156,11 @@ pub async fn create_user_handler(
     match res {
         Ok(query_res) => {
             let new_id = query_res.last_insert_rowid();
-            info!(username = %payload.username, role = %role, "New user created");
+            info!(username = %payload.username, role = role.as_str(), "New user created");
             Ok(Json(UserListItem {
                 id: new_id,
                 username: payload.username.trim().to_string(),
-                role,
+                role: role.as_str().into(),
                 created_at: now.clone(),
                 updated_at: now,
             }))
@@ -186,19 +174,16 @@ pub async fn create_user_handler(
 
 /// Handler for PUT /api/users/:id/password - Change user password
 pub async fn change_password_handler(
-    auth_user: AuthUser,
+    AuthUser(user): AuthUser,
     Path(target_id): Path<i64>,
     State(state): State<Arc<AppState>>,
     Json(payload): Json<ChangePasswordRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let is_self = auth_user.0.sub == target_id;
-    let is_admin = auth_user.0.role == "admin";
-
-    if !is_self && !is_admin {
-        return Err(AppError::Auth(
-            "Cannot change password for other users".into(),
-        ));
+    let is_self = user.id == target_id;
+    if !is_self {
+        user.require(Permission::ManageUsers)?;
     }
+    let can_manage_users = user.role.allows(Permission::ManageUsers);
 
     if payload.new_password.len() < 4 {
         return Err(AppError::BadRequest(
@@ -206,8 +191,8 @@ pub async fn change_password_handler(
         ));
     }
 
-    // If changing own password and not admin, require current password verification
-    if is_self && !is_admin {
+    // Users who cannot manage accounts must prove they know their current password before changing it
+    if is_self && !can_manage_users {
         let current_pw = payload
             .current_password
             .ok_or_else(|| AppError::BadRequest("Current password is required".into()))?;
@@ -221,7 +206,10 @@ pub async fn change_password_handler(
         let hash: String = row.get("password_hash");
         let valid = verify_password(current_pw, hash).await?;
         if !valid {
-            return Err(AppError::Auth("Current password does not match".into()));
+            // 400, not 401: the session is valid, only the submitted form is wrong
+            return Err(AppError::BadRequest(
+                "Current password does not match".into(),
+            ));
         }
     }
 
@@ -252,17 +240,13 @@ pub async fn change_password_handler(
 
 /// Handler for DELETE /api/users/:id - Delete user (Admin only)
 pub async fn delete_user_handler(
-    auth_user: AuthUser,
+    AuthUser(user): AuthUser,
     Path(target_id): Path<i64>,
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    if auth_user.0.role != "admin" {
-        return Err(AppError::Auth(
-            "Administrator privileges required to delete users".into(),
-        ));
-    }
+    user.require(Permission::ManageUsers)?;
 
-    if auth_user.0.sub == target_id {
+    if user.id == target_id {
         return Err(AppError::BadRequest(
             "Cannot delete your own administrator account".into(),
         ));
