@@ -1,7 +1,7 @@
 pub mod bootstrap;
 pub mod handlers;
 pub mod password;
-mod private_file;
+pub(crate) mod private_file;
 pub mod rate_limit;
 pub mod roles;
 pub mod secret;

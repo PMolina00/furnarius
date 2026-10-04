@@ -32,7 +32,7 @@ impl DockerManager {
             filters: HashMap::from([("id".to_owned(), container_ids.to_vec())]),
             ..Default::default()
         };
-        let summaries = self.client.list_containers(Some(options)).await?;
+        let summaries = self.client()?.list_containers(Some(options)).await?;
         Ok(live_states_from_summaries(summaries))
     }
 }

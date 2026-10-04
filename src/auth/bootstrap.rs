@@ -34,6 +34,16 @@ enum AdminEvent {
     Reset,
 }
 
+/// Checks `ADMIN_PASSWORD` against the password policy. A weak value is a configuration error, so the daemon
+/// refuses to start; the hint matters because the variable is ignored once the account exists but is still checked.
+pub fn validate_admin_password_setting(password: &str) -> Result<(), AppError> {
+    validate_new_password(password).map_err(|_| {
+        AppError::Config(format!(
+            "ADMIN_PASSWORD must be between {MIN_PASSWORD_CHARS} and {MAX_PASSWORD_CHARS} characters long (unset it once the admin account exists)"
+        ))
+    })
+}
+
 /// Creates the `admin` account on first boot. `admin_password` is `ADMIN_PASSWORD` (validated against the
 /// policy; a weak value stops the start-up instead of creating a weak administrator). A generated password is
 /// written only to `credentials_path` (0600), never to stdout or logs.
@@ -51,11 +61,8 @@ pub async fn ensure_admin_user(
 
     let (password, source) = match admin_password {
         Some(provided) => {
-            validate_new_password(&provided).map_err(|_| {
-                AppError::Config(format!(
-                    "ADMIN_PASSWORD must be between {MIN_PASSWORD_CHARS} and {MAX_PASSWORD_CHARS} characters long"
-                ))
-            })?;
+            // Start-up validates it too; checked again so this function never creates a weak administrator.
+            validate_admin_password_setting(&provided)?;
             (provided, PasswordSource::Provided)
         }
         None => (generate_password()?, PasswordSource::Generated),

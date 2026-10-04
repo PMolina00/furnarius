@@ -13,7 +13,7 @@ use rand_core::{OsRng, RngCore};
 use tracing::{info, warn};
 
 use crate::db::DbPool;
-use crate::docker::ContainerStatusInfo;
+use crate::docker::{is_unreachable, ContainerStatusInfo};
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::status::{change_from_event, change_from_inspect, sync_retry_delay};
@@ -40,15 +40,24 @@ pub async fn run(state: Arc<AppState>) {
             &now_rfc3339(),
         )
         .await;
-        match reconciled {
-            Ok(changed) => info!(changed, "Reconciled server status with Docker"),
-            Err(err) => warn!(error = %err, "Could not reconcile server status with Docker"),
-        }
+        let docker_unreachable = match reconciled {
+            Ok(changed) => {
+                info!(changed, "Reconciled server status with Docker");
+                false
+            }
+            Err(err) => {
+                warn!(error = %err, "Could not reconcile server status with Docker");
+                is_unreachable(&err)
+            }
+        };
 
-        match follow_events(&state.db, state.docker.container_events(since)).await {
-            EventsEnd::Ended => warn!("Docker events stream ended; reconnecting"),
-            EventsEnd::Failed(err) => {
-                warn!(error = %err, "Docker events stream failed; reconnecting")
+        // With Docker down the events stream would only repeat the same failure, so go straight to the backoff.
+        if !docker_unreachable {
+            match follow_events(&state.db, state.docker.container_events(since)).await {
+                EventsEnd::Ended => warn!("Docker events stream ended; reconnecting"),
+                EventsEnd::Failed(err) => {
+                    warn!(error = %err, "Docker events stream failed; reconnecting")
+                }
             }
         }
 
@@ -63,7 +72,8 @@ pub async fn run(state: Arc<AppState>) {
 }
 
 /// Inspects every server's container and applies the implied status; returns how many rows changed.
-/// A container that cannot be inspected (other than "not found") is left unchanged and logged.
+/// A container that cannot be inspected (other than "not found") is left unchanged and logged, except when Docker
+/// itself is unreachable: that error is returned at once instead of being repeated for every server.
 pub(crate) async fn reconcile_all<F, Fut>(
     db: &DbPool,
     inspect: F,
@@ -77,7 +87,10 @@ where
     for container_id in store::container_ids(db).await? {
         let inspected = inspect(container_id.clone()).await;
         let Some(change) = change_from_inspect(&inspected) else {
-            if let Err(err) = &inspected {
+            if let Err(err) = inspected {
+                if is_unreachable(&err) {
+                    return Err(err);
+                }
                 warn!(container = %container_id, error = %err, "Could not inspect container; keeping its stored status");
             }
             continue;
@@ -206,6 +219,36 @@ mod tests {
         assert_eq!(row(&db, "c-run").await, ("running".to_owned(), None));
         assert_eq!(row(&db, "c-gone").await, ("missing".to_owned(), None));
         assert_eq!(row(&db, "c-err").await, ("running".to_owned(), None));
+    }
+
+    // Regression: with Docker down, every server produced its own warning.
+    #[tokio::test]
+    async fn reconcile_stops_at_the_first_unreachable_docker_error() {
+        let db = init_db("sqlite::memory:").await.unwrap();
+        insert_server_row(&db, "u-1", Some("c-1"), "running").await;
+        insert_server_row(&db, "u-2", Some("c-2"), "running").await;
+        insert_server_row(&db, "u-3", Some("c-3"), "running").await;
+        let calls = AtomicUsize::new(0);
+
+        let result = reconcile_all(
+            &db,
+            |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async {
+                    Err(AppError::Docker(bollard::errors::Error::from(
+                        std::io::Error::other("connection refused"),
+                    )))
+                }
+            },
+            "now",
+        )
+        .await;
+
+        assert!(matches!(result, Err(AppError::Docker(_))), "{result:?}");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        for container in ["c-1", "c-2", "c-3"] {
+            assert_eq!(row(&db, container).await, ("running".to_owned(), None));
+        }
     }
 
     #[tokio::test]

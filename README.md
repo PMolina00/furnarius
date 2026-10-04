@@ -120,21 +120,25 @@ hornero/
 # Iniciar en segundo plano (libera la terminal)
 .\target\release\hornero.exe --daemon      # Linux: ./target/release/hornero --daemon
 
-# Consultar el estado / detener
+# Consultar el estado / detener (parada ordenada, espera hasta 30 s)
 .\target\release\hornero.exe status
 .\target\release\hornero.exe stop
 
 # Ejecutar en primer plano (logs en consola)
 .\target\release\hornero.exe
 
-# Restablecer la contraseña de admin (aleatoria o la que indiques, mínimo 12 caracteres)
+# Restablecer la contraseña de admin: aleatoria (se guarda en data/initial_credentials.txt)...
 .\target\release\hornero.exe reset-password
-.\target\release\hornero.exe reset-password mi-clave-secreta-larga
+# ...o la que indiques por entrada estándar (12 a 128 caracteres; no queda en el historial ni en la lista de procesos)
+'mi-clave-secreta-larga' | .\target\release\hornero.exe reset-password --stdin
+# Linux: printf %s "$PW" | ./target/release/hornero reset-password --stdin
 ```
 
 Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` **no se muestra en consola**: se guarda en `data/initial_credentials.txt` con permisos `0600` (solo en Linux/macOS; en Windows el archivo hereda los permisos de la carpeta `data/`). Inicia sesión, cámbiala y borra ese archivo; mientras exista, Hornero mostrará un aviso en cada arranque.
 
-`reset-password` sin argumento genera una contraseña nueva y la escribe en ese mismo archivo. Con argumento, la contraseña debe tener al menos 12 caracteres y no se imprime (ten en cuenta que queda en el historial de la terminal). En ambos casos la cuenta `admin` recupera el rol de administrador.
+`reset-password` sin opciones genera una contraseña nueva y la escribe en ese mismo archivo. Con `--stdin` lee la primera línea de la entrada estándar (12 a 128 caracteres) y no la imprime; una contraseña como argumento (`reset-password clave`) se rechaza para que no quede en el historial de la terminal. En ambos casos la cuenta `admin` recupera el rol de administrador.
+
+`stop` y `status` hablan con el demonio por un canal de control local (socket Unix `data/hornero.sock` en Linux, tubería con nombre en Windows) autenticado con un token guardado en `data/hornero.control`; no se lanzan procesos externos (`kill`, `taskkill`). Solo puede haber un demonio por directorio de trabajo.
 
 ---
 
@@ -148,7 +152,7 @@ Todo se configura con variables de entorno:
 | `DATABASE_URL` | `sqlite:data/hornero.db` | Base de datos SQLite. |
 | `TEMPLATES_DIR` | `templates` | Carpeta de plantillas YAML. |
 | `JWT_SECRET` | generada | Clave para firmar las sesiones, de al menos 32 bytes (por ejemplo, `openssl rand -hex 32`). Si no la defines, en el primer inicio se genera una aleatoria y se guarda en `data/jwt_secret` (permisos `0600` en Linux; en Windows hereda los permisos de la carpeta `data/`). Si la defines con menos de 32 bytes, o si `data/jwt_secret` está vacío o dañado, Hornero no arranca. |
-| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional, 12–128 caracteres; si es más corta, Hornero no arranca). |
+| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional, 12–128 caracteres; si es más corta, Hornero no arranca, aunque el `admin` ya exista: quítala del entorno una vez creada la cuenta). |
 | `RUST_LOG` | `hornero=info` | Nivel de logs. |
 
 Al iniciar, Hornero aplica las migraciones pendientes de `migrations/` sobre la base existente sin perder datos. Si la base fue actualizada por una versión más nueva de Hornero, o si una migración ya publicada fue modificada, no arranca: no hay vuelta atrás, así que haz una copia de `data/` antes de actualizar. Para contribuir: nunca se edita una migración publicada; los cambios de esquema van en un archivo nuevo con el siguiente número.

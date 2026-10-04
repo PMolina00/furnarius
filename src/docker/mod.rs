@@ -6,8 +6,9 @@ use bollard::image::CreateImageOptions;
 use bollard::models::{CreateImageInfo, EventMessage, PortBinding, PortMap};
 use bollard::system::{EventsOptions, Version};
 use bollard::Docker;
-use futures_util::{Stream, StreamExt};
+use futures_util::{stream, Stream, StreamExt};
 use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use tracing::{info, warn};
 
@@ -35,6 +36,22 @@ pub(crate) fn is_not_found(err: &AppError) -> bool {
             status_code: 404,
             ..
         })
+    )
+}
+
+/// Whether an error means the Docker engine could not be reached at all (not running, socket missing, connection
+/// dropped), as opposed to Docker answering with an error for one object.
+pub(crate) fn is_unreachable(err: &AppError) -> bool {
+    use bollard::errors::Error;
+    matches!(
+        err,
+        AppError::Docker(
+            Error::IOError { .. }
+                | Error::HyperLegacyError { .. }
+                | Error::HyperResponseError { .. }
+                | Error::SocketNotFoundError(_)
+                | Error::RequestTimeoutError
+        )
     )
 }
 
@@ -93,8 +110,13 @@ pub struct ContainerStatusInfo {
 /// Enforces Rule 2.1: Strictly NO docker CLI shell execution.
 #[derive(Clone)]
 pub struct DockerManager {
-    client: Docker,
+    /// Filled by the first successful connection and shared by every clone of the manager.
+    client: Arc<OnceLock<Docker>>,
+    /// Opens the connection on demand: the daemon starts without Docker and a later request connects.
+    connector: Arc<Connector>,
 }
+
+type Connector = dyn Fn() -> Result<Docker, bollard::errors::Error> + Send + Sync;
 
 /// Deployment configuration parameters for creating a new game container.
 #[derive(Debug, Clone)]
@@ -111,29 +133,50 @@ pub struct ContainerDeployConfig<'a> {
 }
 
 impl DockerManager {
-    /// Connects to the local Docker daemon using native socket or named pipe defaults.
-    pub fn connect() -> Result<Self, AppError> {
-        let client = Docker::connect_with_local_defaults()?;
-        info!("Initialized Docker API client using local socket/named pipe defaults");
-        Ok(Self { client })
+    /// Manager for the local Docker daemon (native socket or named pipe defaults). It never fails: when Docker
+    /// is not running yet, every call fails with a Docker error until a later call connects.
+    pub fn connect() -> Self {
+        Self::with_connector_arc(Arc::new(Docker::connect_with_local_defaults))
+    }
+
+    fn with_connector_arc(connector: Arc<Connector>) -> Self {
+        Self {
+            client: Arc::new(OnceLock::new()),
+            connector,
+        }
+    }
+
+    /// The connected client; connects on first use and retries on every call until it succeeds.
+    fn connected_client(&self) -> Result<Docker, bollard::errors::Error> {
+        if let Some(client) = self.client.get() {
+            return Ok(client.clone());
+        }
+        let client = (self.connector)()?;
+        info!("Connected to the Docker API using local socket/named pipe defaults");
+        // A concurrent call may have connected first; both clients talk to the same daemon.
+        Ok(self.client.get_or_init(|| client).clone())
+    }
+
+    fn client(&self) -> Result<Docker, AppError> {
+        Ok(self.connected_client()?)
     }
 
     /// Verifies Docker daemon connectivity and retrieves engine version details.
     pub async fn check_health(&self) -> Result<Version, AppError> {
-        self.client.ping().await?;
-        let version_info = self.client.version().await?;
+        self.client()?.ping().await?;
+        let version_info = self.client()?.version().await?;
         Ok(version_info)
     }
 
     /// Cheap liveness probe: the engine answers its ping endpoint.
     pub async fn ping(&self) -> Result<(), AppError> {
-        self.client.ping().await?;
+        self.client()?.ping().await?;
         Ok(())
     }
 
     /// Total RAM of the Docker host (the machine that runs the containers), from the Engine API `/info`.
     pub async fn host_memory_bytes(&self) -> Result<u64, AppError> {
-        let info = self.client.info().await?;
+        let info = self.client()?.info().await?;
         host_memory_bytes_from_info(info.mem_total)
     }
 
@@ -144,7 +187,7 @@ impl DockerManager {
         image: &str,
         reference: &ImageReference,
     ) -> Result<(), AppError> {
-        match self.client.inspect_image(image).await {
+        match self.client()?.inspect_image(image).await {
             Ok(_) => {
                 info!(image = %image, "Docker image is already cached locally");
                 return Ok(());
@@ -164,7 +207,7 @@ impl DockerManager {
             tag: reference.version.as_api_tag(),
             ..Default::default()
         };
-        let stream = self.client.create_image(Some(options), None, None);
+        let stream = self.client()?.create_image(Some(options), None, None);
         drain_pull(stream, IMAGE_PULL_TIMEOUT, image).await?;
 
         info!(image = %image, "Docker image successfully pulled and verified");
@@ -226,7 +269,7 @@ impl DockerManager {
         };
 
         let res = self
-            .client
+            .client()?
             .create_container(Some(options), container_config)
             .await?;
         info!(container_id = %res.id, name = %config.name, "Game container created successfully");
@@ -236,7 +279,7 @@ impl DockerManager {
 
     /// Starts a container.
     pub async fn start_container(&self, container_id_or_name: &str) -> Result<(), AppError> {
-        self.client
+        self.client()?
             .start_container(container_id_or_name, None::<StartContainerOptions<String>>)
             .await?;
         info!(container = %container_id_or_name, "Container started");
@@ -252,7 +295,7 @@ impl DockerManager {
         let options = StopContainerOptions {
             t: i64::from(timeout_secs),
         };
-        self.client
+        self.client()?
             .stop_container(container_id_or_name, Some(options))
             .await?;
         info!(container = %container_id_or_name, "Container stopped");
@@ -268,7 +311,7 @@ impl DockerManager {
         let options = RestartContainerOptions {
             t: isize::from(timeout_secs),
         };
-        self.client
+        self.client()?
             .restart_container(container_id_or_name, Some(options))
             .await?;
         info!(container = %container_id_or_name, "Container restarted");
@@ -282,7 +325,7 @@ impl DockerManager {
             v: false,
             link: false,
         };
-        self.client
+        self.client()?
             .remove_container(container_id_or_name, Some(options))
             .await?;
         info!(container = %container_id_or_name, "Container removed");
@@ -295,7 +338,7 @@ impl DockerManager {
         container_id_or_name: &str,
     ) -> Result<ContainerStatusInfo, AppError> {
         let inspect = self
-            .client
+            .client()?
             .inspect_container(container_id_or_name, None::<InspectContainerOptions>)
             .await?;
 
@@ -317,14 +360,19 @@ impl DockerManager {
         &self,
         since_unix_secs: i64,
     ) -> impl Stream<Item = Result<EventMessage, bollard::errors::Error>> {
-        self.client.events(Some(EventsOptions::<&str> {
-            since: Some(since_unix_secs.to_string()),
-            until: None,
-            filters: HashMap::from([
-                ("type", vec!["container"]),
-                ("event", FOLLOWED_EVENTS.to_vec()),
-            ]),
-        }))
+        match self.connected_client() {
+            Ok(client) => client
+                .events(Some(EventsOptions::<&str> {
+                    since: Some(since_unix_secs.to_string()),
+                    until: None,
+                    filters: HashMap::from([
+                        ("type", vec!["container"]),
+                        ("event", FOLLOWED_EVENTS.to_vec()),
+                    ]),
+                }))
+                .left_stream(),
+            Err(err) => stream::once(std::future::ready(Err(err))).right_stream(),
+        }
     }
 
     /// Streams real-time stdout/stderr log output from a container.
@@ -340,7 +388,12 @@ impl DockerManager {
             ..Default::default()
         };
 
-        self.client.logs(container_id_or_name, Some(options))
+        match self.connected_client() {
+            Ok(client) => client
+                .logs(container_id_or_name, Some(options))
+                .left_stream(),
+            Err(err) => stream::once(std::future::ready(Err(err))).right_stream(),
+        }
     }
 }
 
@@ -380,7 +433,7 @@ impl DockerManager {
             1,
             bollard::API_DEFAULT_VERSION,
         )?;
-        Ok(Self { client })
+        Ok(Self::prefilled(client))
     }
 
     /// Client whose requests never complete, to exercise timeouts without any I/O.
@@ -391,7 +444,25 @@ impl DockerManager {
             1,
             bollard::API_DEFAULT_VERSION,
         )?;
-        Ok(Self { client })
+        Ok(Self::prefilled(client))
+    }
+
+    fn prefilled(client: Docker) -> Self {
+        Self {
+            client: Arc::new(OnceLock::from(client)),
+            connector: Arc::new(|| {
+                Err(bollard::errors::Error::SocketNotFoundError(
+                    "prefilled test client".into(),
+                ))
+            }),
+        }
+    }
+
+    /// Manager that connects through `connector`, to test the lazy connection without a Docker engine.
+    pub(crate) fn with_connector(
+        connector: impl Fn() -> Result<Docker, bollard::errors::Error> + Send + Sync + 'static,
+    ) -> Self {
+        Self::with_connector_arc(Arc::new(connector))
     }
 }
 
@@ -402,6 +473,7 @@ mod tests {
     use bollard::errors::Error as BollardError;
     use futures_util::stream;
     use std::collections::BTreeSet;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     const HOST_MEMORY_ERROR: &str = "Could not determine the Docker host's total memory";
 
@@ -583,6 +655,75 @@ mod tests {
             matches!(result, Err(AppError::GatewayTimeout(ref m)) if m.contains("game:1")),
             "{result:?}"
         );
+    }
+
+    fn test_client() -> Result<Docker, BollardError> {
+        DockerManager::unreachable_for_tests()
+            .ok()
+            .and_then(|manager| manager.client.get().cloned())
+            .ok_or_else(|| BollardError::SocketNotFoundError("unavailable".into()))
+    }
+
+    #[tokio::test]
+    async fn docker_connects_lazily_and_caches_the_client() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let docker = DockerManager::with_connector(move || {
+            if counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                return Err(BollardError::SocketNotFoundError(
+                    "/var/run/docker.sock".into(),
+                ));
+            }
+            test_client()
+        });
+
+        let first = docker.ping().await.unwrap_err();
+        assert!(is_unreachable(&first), "{first:?}");
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // The second call connects (the test client then fails like an engine that dropped the request).
+        assert!(docker.ping().await.is_err());
+        assert!(docker.ping().await.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 2, "the client is cached");
+    }
+
+    #[tokio::test]
+    async fn streams_report_an_unconnected_docker_as_one_error_item() {
+        let docker = DockerManager::with_connector(|| {
+            Err(BollardError::SocketNotFoundError("missing".into()))
+        });
+
+        let events: Vec<_> = docker.container_events(0).collect().await;
+        let logs: Vec<_> = docker.stream_logs("c").collect().await;
+
+        assert!(matches!(
+            events.as_slice(),
+            [Err(BollardError::SocketNotFoundError(_))]
+        ));
+        assert!(matches!(
+            logs.as_slice(),
+            [Err(BollardError::SocketNotFoundError(_))]
+        ));
+    }
+
+    #[test]
+    fn is_unreachable_only_matches_connection_failures() {
+        let docker = AppError::Docker;
+        assert!(is_unreachable(&docker(std::io::Error::other("x").into())));
+        assert!(is_unreachable(&docker(BollardError::SocketNotFoundError(
+            "x".into()
+        ))));
+        assert!(is_unreachable(&docker(BollardError::RequestTimeoutError)));
+        for status_code in [404, 500] {
+            assert!(!is_unreachable(&docker(
+                BollardError::DockerResponseServerError {
+                    status_code,
+                    message: "x".into()
+                }
+            )));
+        }
+        assert!(!is_unreachable(&AppError::NotFound("x".into())));
+        assert!(!is_unreachable(&AppError::Internal("x".into())));
     }
 
     #[test]

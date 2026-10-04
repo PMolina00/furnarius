@@ -138,18 +138,49 @@ fn is_valid_host(host_and_port: &str) -> bool {
     let port_ok = port.is_none_or(|port| {
         port.chars().all(|c| c.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p > 0)
     });
-    port_ok
-        && !host.is_empty()
-        && host
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-'))
+    port_ok && host.split('.').all(is_valid_host_label)
 }
 
+/// `[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?`: no empty labels, so `a..b` and a leading `-` are rejected.
+fn is_valid_host_label(label: &str) -> bool {
+    let is_alphanumeric = |c: char| c.is_ascii_alphanumeric();
+    let (Some(first), Some(last)) = (label.chars().next(), label.chars().next_back()) else {
+        return false;
+    };
+    is_alphanumeric(first)
+        && is_alphanumeric(last)
+        && label.chars().all(|c| is_alphanumeric(c) || c == '-')
+}
+
+/// Docker's path component grammar `[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*`: lowercase alphanumeric runs joined by
+/// exactly one separator (`.`, `_`, `__` or any number of `-`), never at the start or the end.
 fn is_valid_path_component(component: &str) -> bool {
-    !component.is_empty()
-        && component
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
+    let is_word_char = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let mut previous_was_word = false;
+    let mut separator = String::new();
+    for c in component.chars() {
+        if is_word_char(c) {
+            if !previous_was_word && !separator.is_empty() && !is_valid_separator(&separator) {
+                return false;
+            }
+            separator.clear();
+            previous_was_word = true;
+        } else if matches!(c, '.' | '_' | '-') {
+            if !previous_was_word && separator.is_empty() {
+                // Leading separator.
+                return false;
+            }
+            separator.push(c);
+            previous_was_word = false;
+        } else {
+            return false;
+        }
+    }
+    previous_was_word
+}
+
+fn is_valid_separator(separator: &str) -> bool {
+    matches!(separator, "." | "_" | "__") || separator.chars().all(|c| c == '-')
 }
 
 #[cfg(test)]
@@ -246,6 +277,46 @@ mod tests {
                 ),
                 "{reference:?} should be rejected"
             );
+        }
+    }
+
+    // Regression: the old check accepted any run of `.`, `_` and `-`, including `a/../x` (a path-traversal shape).
+    #[test]
+    fn malformed_separators_and_host_labels_are_bad_requests() {
+        for reference in [
+            "a/../x",
+            "-a/b",
+            "a..b",
+            "a-/b",
+            "_a",
+            "a___b",
+            "a/b.",
+            "-reg.io/x",
+            "reg..io/x",
+            "reg.-io/x",
+            "reg.io-/x",
+        ] {
+            assert!(
+                matches!(
+                    parse_image_reference(reference),
+                    Err(AppError::BadRequest(_))
+                ),
+                "{reference:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn valid_separators_still_parse() {
+        for reference in [
+            "a__b/c",
+            "a--b",
+            "a.b_c",
+            "my.reg:5000/a/b",
+            "localhost/a",
+            "reg-1.io/x",
+        ] {
+            parsed(reference);
         }
     }
 
