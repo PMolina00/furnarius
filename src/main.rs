@@ -25,7 +25,7 @@ use crate::auth::ticket::ConsoleTickets;
 use crate::db::init_db;
 use crate::docker::DockerManager;
 use crate::error::AppError;
-use crate::server::{create_router, AppState};
+use crate::server::{create_router, AppState, HealthCache};
 use crate::templates::TemplateManager;
 
 #[tokio::main]
@@ -124,6 +124,7 @@ async fn main() -> Result<(), AppError> {
         jwt_keys,
         console_tickets: ConsoleTickets::default(),
         login_limiter: LoginLimiter::default(),
+        health: HealthCache::default(),
     });
 
     // 8. Configure Axum Router

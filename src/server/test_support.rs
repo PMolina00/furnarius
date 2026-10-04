@@ -3,7 +3,7 @@
 //! Docker is replaced by a client that fails every request immediately without any socket, pipe or TCP I/O,
 //! so the results are identical whether or not a local engine is running.
 use axum::body::Body;
-use axum::http::{header, Method, Request, StatusCode};
+use axum::http::{header, Method, Request, Response, StatusCode};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tower::ServiceExt;
@@ -14,6 +14,7 @@ use crate::auth::ticket::ConsoleTickets;
 use crate::auth::JwtKeys;
 use crate::db::{init_db, DbPool};
 use crate::docker::DockerManager;
+use crate::server::health::HealthCache;
 use crate::server::{create_router, AppState};
 use crate::templates::TemplateManager;
 
@@ -65,6 +66,7 @@ pub(crate) async fn test_state() -> (Arc<AppState>, TestDir) {
         jwt_keys: JwtKeys::from_secret(TEST_JWT_SECRET),
         console_tickets: ConsoleTickets::default(),
         login_limiter: LoginLimiter::default(),
+        health: HealthCache::default(),
     });
     (state, dir)
 }
@@ -116,6 +118,16 @@ pub(crate) fn run_test_in_child(
         String::from_utf8_lossy(&output.stderr)
     );
     output
+}
+
+/// Sends one request through a fresh `create_router` and returns the whole response, headers included.
+pub(crate) async fn send_raw(state: &Arc<AppState>, method: Method, uri: &str) -> Response<Body> {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .body(Body::empty())
+        .unwrap();
+    create_router(state.clone()).oneshot(request).await.unwrap()
 }
 
 /// Sends one request through a fresh `create_router` and returns the status and the body parsed as JSON

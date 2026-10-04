@@ -50,7 +50,7 @@
 
 * 🚀 **Binario estático único:** un solo ejecutable, sin librerías dinámicas ni runtimes externos.
 * 👻 **Modo demonio:** se ejecuta en segundo plano (`--daemon` / `start`) y se gestiona con `status` y `stop`.
-* 🔑 **Autenticación:** contraseñas con **Argon2id** (en `spawn_blocking` para no frenar el runtime async) y sesiones con **JWT** que expiran a las 24 h. Toda la API requiere sesión salvo `/api/health` (solo devuelve el estado) y `/api/auth/login`.
+* 🔑 **Autenticación:** contraseñas con **Argon2id** (en `spawn_blocking` para no frenar el runtime async) y sesiones con **JWT** que expiran a las 24 h. Toda la API requiere sesión salvo `/api/health` (solo devuelve el estado; consulta Docker con un límite de 2 s y cachea el resultado 5 s) y `/api/auth/login`. Las rutas `/api/...` desconocidas devuelven un 404 en JSON.
 * 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria que no se muestra en consola: se guarda en `data/initial_credentials.txt`, legible solo por tu usuario. `hornero reset-password` permite recuperar el acceso.
 * 👥 **Roles:**
   * `admin`: acceso total, incluida la gestión de usuarios.
@@ -367,6 +367,8 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 * **Sin enumeración de usuarios:** un login fallido tarda lo mismo y devuelve el mismo mensaje exista o no el usuario.
 * **Clave de sesiones sin valor por defecto:** se usa `JWT_SECRET` o, si no existe, una clave aleatoria guardada en `data/jwt_secret`. Ese archivo es sensible: no lo compartas ni lo subas a Git; borrarlo cierra todas las sesiones.
 * **Consola sin tokens en la URL:** el navegador pide un ticket de un solo uso (válido 30 s y ligado a un servidor) y con él abre el WebSocket; el token de sesión nunca viaja en la URL.
+* **Cabeceras de seguridad:** CSP estricta de mismo origen, `X-Frame-Options: DENY` / `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` y `Cache-Control: no-store` en la API. Usa HTTPS en el *reverse proxy* (HSTS lo debe enviar el proxy).
+* **Errores sin detalles internos:** los errores 5xx devuelven un mensaje genérico con una referencia; el detalle queda en el log del demonio con esa misma referencia.
 * **Contenedores aislados:** sin modo privilegiado, *capabilities* mínimas, `no-new-privileges` y límite de procesos (ver [Plantillas](#-sistema-de-plantillas-de-juegos)).
 * **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS (reverse proxy) y sin restringir quién puede llegar al puerto.
 * **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).
@@ -407,7 +409,7 @@ flowchart LR
 - [x] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
 - [x] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
 - [x] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
-- [ ] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
+- [x] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
 - [ ] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.
 - [ ] CI, Dependabot y auditoría de dependencias en verde.
 - [ ] Nombre definitivo del proyecto.

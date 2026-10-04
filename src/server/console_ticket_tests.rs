@@ -151,4 +151,6 @@ async fn ticket_response_is_never_cached() {
             .and_then(|value| value.to_str().ok()),
         Some("no-store")
     );
+    // The security-headers layer must not add a second value next to the handler's own.
+    assert_eq!(headers.get_all(header::CACHE_CONTROL).iter().count(), 1);
 }

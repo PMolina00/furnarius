@@ -84,6 +84,12 @@ impl DockerManager {
         Ok(version_info)
     }
 
+    /// Cheap liveness probe: the engine answers its ping endpoint.
+    pub async fn ping(&self) -> Result<(), AppError> {
+        self.client.ping().await?;
+        Ok(())
+    }
+
     /// Total RAM of the Docker host (the machine that runs the containers), from the Engine API `/info`.
     pub async fn host_memory_bytes(&self) -> Result<u64, AppError> {
         let info = self.client.info().await?;
@@ -316,6 +322,17 @@ impl DockerManager {
                     "Docker is not available in tests",
                 ))))
             },
+            Some("http://docker.invalid"),
+            1,
+            bollard::API_DEFAULT_VERSION,
+        )?;
+        Ok(Self { client })
+    }
+
+    /// Client whose requests never complete, to exercise timeouts without any I/O.
+    pub(crate) fn hanging_for_tests() -> Result<Self, AppError> {
+        let client = Docker::connect_with_custom_transport(
+            |_request: bollard::BollardRequest| std::future::pending(),
             Some("http://docker.invalid"),
             1,
             bollard::API_DEFAULT_VERSION,
