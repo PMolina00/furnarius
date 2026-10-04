@@ -50,10 +50,6 @@ pub enum AppError {
     #[error("Failed to parse address: {0}")]
     AddrParse(#[from] std::net::AddrParseError),
 
-    #[allow(dead_code)]
-    #[error("System architecture unsupported: {0}")]
-    UnsupportedArch(String),
-
     #[error("Configuration error: {0}")]
     Config(String),
 
@@ -74,7 +70,6 @@ impl AppError {
             AppError::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             AppError::Docker(_) => StatusCode::BAD_GATEWAY,
             AppError::GatewayTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
-            AppError::UnsupportedArch(_) => StatusCode::NOT_IMPLEMENTED,
             AppError::Database(_)
             | AppError::Io(_)
             | AppError::Config(_)
@@ -108,8 +103,7 @@ impl AppError {
             | AppError::BadRequest(msg)
             | AppError::Conflict(msg)
             // Not in the generic 5xx list: the message names the image and the limit, no internal detail.
-            | AppError::GatewayTimeout(msg)
-            | AppError::UnsupportedArch(msg) => msg.clone(),
+            | AppError::GatewayTimeout(msg) => msg.clone(),
             AppError::TooManyRequests { message, .. } => message.clone(),
             AppError::Jwt(err) => format!("Invalid token: {err}"),
             AppError::Template(err) => format!("Template Parse Error: {err}"),

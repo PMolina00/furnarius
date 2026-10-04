@@ -25,17 +25,20 @@ where
     };
 
     warn!(container = %container, error = %persist_error, "Saving the server failed; removing the container created for it");
-    if let Err(cleanup_error) = container_removal_outcome(discard().await) {
+    if let Err(cleanup_error) = container_removal_outcome(discard().await, container) {
         error!(container = %container, error = %cleanup_error, "Could not remove the container created for a server that was not saved; remove it manually");
     }
     Err(persist_error)
 }
 
 /// A container that is already gone counts as removed; any other failure is kept.
-pub(crate) fn container_removal_outcome(result: Result<(), AppError>) -> Result<(), AppError> {
+pub(crate) fn container_removal_outcome(
+    result: Result<(), AppError>,
+    container_id: &str,
+) -> Result<(), AppError> {
     match result {
         Err(err) if is_not_found(&err) => {
-            info!("Container was already gone");
+            info!(container = %container_id, "Container was already gone");
             Ok(())
         }
         other => other,
@@ -47,7 +50,7 @@ pub(crate) async fn remove_container_if_present(
     docker: &DockerManager,
     container_id: &str,
 ) -> Result<(), AppError> {
-    container_removal_outcome(docker.remove_container(container_id).await)
+    container_removal_outcome(docker.remove_container(container_id).await, container_id)
 }
 
 #[cfg(test)]
@@ -106,8 +109,8 @@ mod tests {
 
     #[test]
     fn removal_outcome_treats_a_missing_container_as_removed() {
-        assert!(container_removal_outcome(Ok(())).is_ok());
-        assert!(container_removal_outcome(Err(docker_error(404))).is_ok());
+        assert!(container_removal_outcome(Ok(()), "c-1").is_ok());
+        assert!(container_removal_outcome(Err(docker_error(404)), "c-1").is_ok());
     }
 
     // Regression: every removal error used to be ignored before the row was deleted.
@@ -119,7 +122,7 @@ mod tests {
             AppError::Docker(std::io::Error::other("engine down").into()),
         ] {
             assert!(matches!(
-                container_removal_outcome(Err(err)),
+                container_removal_outcome(Err(err), "c-1"),
                 Err(AppError::Docker(_))
             ));
         }

@@ -9,7 +9,7 @@ use bollard::Docker;
 use futures_util::{Stream, StreamExt};
 use std::collections::HashMap;
 use std::time::Duration;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::error::AppError;
 use crate::servers::ports::PublishedPort;
@@ -17,9 +17,11 @@ use crate::servers::status::FOLLOWED_EVENTS;
 
 mod hardening;
 mod image_ref;
+mod live_state;
 
 pub use hardening::ContainerHardening;
 use image_ref::{parse_image_reference, ImageReference};
+pub use live_state::ContainerLiveState;
 
 /// Upper bound for pulling one image (large game images on slow links can take minutes; a stalled registry
 /// must not hold the deploy request forever).
@@ -50,6 +52,8 @@ where
         Ok::<(), AppError>(())
     };
     tokio::time::timeout(timeout, drain).await.map_err(|_| {
+        // A gateway timeout answers the client without being logged, so the operator would not learn which pull stalled.
+        warn!(image = %image, timeout_secs = timeout.as_secs(), "Image pull timed out");
         AppError::GatewayTimeout(format!(
             "Pulling image '{image}' took longer than {} minutes",
             timeout.as_secs() / 60
@@ -79,14 +83,10 @@ pub(crate) fn port_config(ports: &[PublishedPort]) -> (HashMap<String, HashMap<(
 }
 
 /// Container operational state snapshot.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub struct ContainerStatusInfo {
-    pub container_id: String,
     pub status: String,
-    pub running: bool,
     pub exit_code: Option<i64>,
-    pub started_at: Option<String>,
-    pub finished_at: Option<String>,
 }
 
 /// Docker service wrapper managing direct Docker daemon API interactions.
@@ -135,12 +135,6 @@ impl DockerManager {
     pub async fn host_memory_bytes(&self) -> Result<u64, AppError> {
         let info = self.client.info().await?;
         host_memory_bytes_from_info(info.mem_total)
-    }
-
-    /// Access the underlying Bollard Docker client for container lifecycle operations.
-    #[allow(dead_code)]
-    pub fn client(&self) -> &Docker {
-        &self.client
     }
 
     /// Ensures a Docker image is present locally; pulls from registry if missing. Only a "not found" answer
@@ -253,9 +247,11 @@ impl DockerManager {
     pub async fn stop_container(
         &self,
         container_id_or_name: &str,
-        timeout_secs: i64,
+        timeout_secs: u8,
     ) -> Result<(), AppError> {
-        let options = StopContainerOptions { t: timeout_secs };
+        let options = StopContainerOptions {
+            t: i64::from(timeout_secs),
+        };
         self.client
             .stop_container(container_id_or_name, Some(options))
             .await?;
@@ -267,10 +263,10 @@ impl DockerManager {
     pub async fn restart_container(
         &self,
         container_id_or_name: &str,
-        timeout_secs: i64,
+        timeout_secs: u8,
     ) -> Result<(), AppError> {
         let options = RestartContainerOptions {
-            t: timeout_secs as isize,
+            t: isize::from(timeout_secs),
         };
         self.client
             .restart_container(container_id_or_name, Some(options))
@@ -310,14 +306,8 @@ impl DockerManager {
             .unwrap_or_else(|| "unknown".to_string());
 
         Ok(ContainerStatusInfo {
-            container_id: inspect
-                .id
-                .unwrap_or_else(|| container_id_or_name.to_string()),
             status: status_str,
-            running: state.running.unwrap_or(false),
             exit_code: state.exit_code,
-            started_at: state.started_at,
-            finished_at: state.finished_at,
         })
     }
 

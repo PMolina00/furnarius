@@ -35,7 +35,7 @@ $env:PORT = "$port"
 $env:DATABASE_URL = "sqlite:$testDb"
 $env:ADMIN_PASSWORD = "test_password_123"
 $env:TEMPLATES_DIR = "templates"
-$env:RUST_LOG = "hornero=info,tower_http=debug"
+$env:RUST_LOG = "hornero=info"
 
 $binPath = "target/release/hornero.exe"
 if (-not (Test-Path $binPath)) {

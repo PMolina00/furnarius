@@ -1,13 +1,14 @@
 use axum::extract::{Path, State};
 use axum::Json;
 use chrono::Utc;
-use serde_json::json;
-use sqlx::Row;
+use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::Arc;
-use tracing::info;
+use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::auth::{AuthUser, Permission};
+use crate::docker::{ContainerLiveState, DockerManager};
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::lifecycle::{persist_or_discard, remove_container_if_present};
@@ -40,8 +41,9 @@ pub async fn create_server_handler(
     let host_memory_bytes = state.docker.host_memory_bytes().await?;
     let validated = validation::validate_create_request(&payload, template, host_memory_bytes)?;
 
-    let server_uuid = Uuid::new_v4().to_string();
-    let container_name = format!("hornero-{}", &server_uuid[..8]);
+    let server_uuid_value = Uuid::new_v4();
+    let server_uuid = server_uuid_value.to_string();
+    let container_name = container_name_for(&server_uuid_value);
 
     // 4. Create container in Docker daemon (Rule 2.1: pure API, Rule 3.1 & 3.2: arch & limits)
     let deploy_config = crate::docker::ContainerDeployConfig {
@@ -122,62 +124,17 @@ pub async fn list_servers_handler(
 ) -> Result<Json<Vec<GameServerDetailed>>, AppError> {
     user.require(Permission::ViewServers)?;
 
-    let rows = sqlx::query("SELECT id, uuid, name, template_id, container_id, status, exit_code, port, memory_mb, cpu_shares, environment, created_at, updated_at FROM servers ORDER BY id DESC")
-        .fetch_all(&state.db)
-        .await?;
+    let servers = store::list_servers(&state.db).await?;
+    let container_ids: Vec<String> = servers
+        .iter()
+        .filter_map(|server| server.container_id.clone())
+        .collect();
+    let live = live_states(&state.docker, &container_ids).await;
 
-    let mut result = Vec::new();
-
-    for r in rows {
-        let id: i64 = r.get("id");
-        let ports = store::load_published_ports(&state.db, id).await?;
-        let container_id: Option<String> = r.get("container_id");
-        let env_str: String = r.get("environment");
-        let env_val = serde_json::from_str(&env_str).unwrap_or(serde_json::Value::Null);
-
-        let mut docker_status = None;
-        let mut is_running = false;
-
-        if let Some(ref cid) = container_id {
-            if let Ok(info) = state.docker.inspect_container(cid).await {
-                docker_status = Some(info.status.clone());
-                is_running = info.running;
-            }
-        }
-
-        let template_id: String = r.get("template_id");
-        let resolved = state
-            .templates
-            .resolve_for_host(&template_id, state.arch)
-            .await
-            .ok();
-
-        let server = GameServer {
-            id,
-            uuid: r.get("uuid"),
-            name: r.get("name"),
-            template_id,
-            container_id,
-            status: r.get("status"),
-            exit_code: r.get("exit_code"),
-            port: r.get::<i64, _>("port") as u16,
-            ports,
-            memory_mb: r.get::<i64, _>("memory_mb") as u64,
-            cpu_shares: r.get::<i64, _>("cpu_shares") as u32,
-            environment: env_val,
-            created_at: r.get("created_at"),
-            updated_at: r.get("updated_at"),
-        };
-
-        result.push(GameServerDetailed {
-            server,
-            docker_status,
-            running: is_running,
-            is_emulated: resolved.as_ref().map(|r| r.is_emulated).unwrap_or(false),
-            emulation_layer: resolved.and_then(|r| r.emulation_layer),
-        });
+    let mut result = Vec::with_capacity(servers.len());
+    for server in servers {
+        result.push(detailed_view(&state, server, &live).await);
     }
-
     Ok(Json(result))
 }
 
@@ -189,59 +146,13 @@ pub async fn get_server_handler(
 ) -> Result<Json<GameServerDetailed>, AppError> {
     user.require(Permission::ViewServers)?;
 
-    let r = sqlx::query("SELECT id, uuid, name, template_id, container_id, status, exit_code, port, memory_mb, cpu_shares, environment, created_at, updated_at FROM servers WHERE uuid = ?")
-        .bind(&uuid)
-        .fetch_optional(&state.db)
+    let server = store::find_server(&state.db, &uuid)
         .await?
-        .ok_or_else(|| AppError::NotFound(format!("Server with UUID '{uuid}' not found")))?;
+        .ok_or_else(|| store::server_not_found(&uuid))?;
+    let container_ids: Vec<String> = server.container_id.iter().cloned().collect();
+    let live = live_states(&state.docker, &container_ids).await;
 
-    let id: i64 = r.get("id");
-    let ports = store::load_published_ports(&state.db, id).await?;
-    let container_id: Option<String> = r.get("container_id");
-    let env_str: String = r.get("environment");
-    let env_val = serde_json::from_str(&env_str).unwrap_or(serde_json::Value::Null);
-
-    let mut docker_status = None;
-    let mut is_running = false;
-
-    if let Some(ref cid) = container_id {
-        if let Ok(info) = state.docker.inspect_container(cid).await {
-            docker_status = Some(info.status.clone());
-            is_running = info.running;
-        }
-    }
-
-    let template_id: String = r.get("template_id");
-    let resolved = state
-        .templates
-        .resolve_for_host(&template_id, state.arch)
-        .await
-        .ok();
-
-    let server = GameServer {
-        id,
-        uuid: r.get("uuid"),
-        name: r.get("name"),
-        template_id,
-        container_id,
-        status: r.get("status"),
-        exit_code: r.get("exit_code"),
-        port: r.get::<i64, _>("port") as u16,
-        ports,
-        memory_mb: r.get::<i64, _>("memory_mb") as u64,
-        cpu_shares: r.get::<i64, _>("cpu_shares") as u32,
-        environment: env_val,
-        created_at: r.get("created_at"),
-        updated_at: r.get("updated_at"),
-    };
-
-    Ok(Json(GameServerDetailed {
-        server,
-        docker_status,
-        running: is_running,
-        is_emulated: resolved.as_ref().map(|r| r.is_emulated).unwrap_or(false),
-        emulation_layer: resolved.and_then(|r| r.emulation_layer),
-    }))
+    Ok(Json(detailed_view(&state, server, &live).await))
 }
 
 /// Handler for POST /api/servers/:uuid/start
@@ -249,29 +160,9 @@ pub async fn start_server_handler(
     AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
-) -> Result<Json<serde_json::Value>, AppError> {
+) -> Result<Json<Value>, AppError> {
     user.require(Permission::OperateServer)?;
-
-    let (container_id,): (Option<String>,) =
-        sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
-            .bind(&uuid)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Server '{uuid}' not found")))?;
-
-    let cid = container_id
-        .ok_or_else(|| AppError::BadRequest("No container associated with server".into()))?;
-    state.docker.start_container(&cid).await?;
-
-    let now = Utc::now().to_rfc3339();
-    sqlx::query("UPDATE servers SET status = ?, updated_at = ? WHERE uuid = ?")
-        .bind(ServerStatus::Running.as_str())
-        .bind(&now)
-        .bind(&uuid)
-        .execute(&state.db)
-        .await?;
-
-    Ok(Json(json!({ "success": true, "status": "running" })))
+    apply_power_action(&state, &uuid, PowerAction::Start).await
 }
 
 /// Handler for POST /api/servers/:uuid/stop
@@ -279,29 +170,9 @@ pub async fn stop_server_handler(
     AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
-) -> Result<Json<serde_json::Value>, AppError> {
+) -> Result<Json<Value>, AppError> {
     user.require(Permission::OperateServer)?;
-
-    let (container_id,): (Option<String>,) =
-        sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
-            .bind(&uuid)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Server '{uuid}' not found")))?;
-
-    let cid = container_id
-        .ok_or_else(|| AppError::BadRequest("No container associated with server".into()))?;
-    state.docker.stop_container(&cid, 15).await?;
-
-    let now = Utc::now().to_rfc3339();
-    sqlx::query("UPDATE servers SET status = ?, updated_at = ? WHERE uuid = ?")
-        .bind(ServerStatus::Stopped.as_str())
-        .bind(&now)
-        .bind(&uuid)
-        .execute(&state.db)
-        .await?;
-
-    Ok(Json(json!({ "success": true, "status": "stopped" })))
+    apply_power_action(&state, &uuid, PowerAction::Stop).await
 }
 
 /// Handler for POST /api/servers/:uuid/restart
@@ -309,29 +180,9 @@ pub async fn restart_server_handler(
     AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
-) -> Result<Json<serde_json::Value>, AppError> {
+) -> Result<Json<Value>, AppError> {
     user.require(Permission::OperateServer)?;
-
-    let (container_id,): (Option<String>,) =
-        sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
-            .bind(&uuid)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Server '{uuid}' not found")))?;
-
-    let cid = container_id
-        .ok_or_else(|| AppError::BadRequest("No container associated with server".into()))?;
-    state.docker.restart_container(&cid, 15).await?;
-
-    let now = Utc::now().to_rfc3339();
-    sqlx::query("UPDATE servers SET status = ?, updated_at = ? WHERE uuid = ?")
-        .bind(ServerStatus::Running.as_str())
-        .bind(&now)
-        .bind(&uuid)
-        .execute(&state.db)
-        .await?;
-
-    Ok(Json(json!({ "success": true, "status": "running" })))
+    apply_power_action(&state, &uuid, PowerAction::Restart).await
 }
 
 /// Handler for DELETE /api/servers/:uuid
@@ -339,26 +190,142 @@ pub async fn delete_server_handler(
     AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
-) -> Result<Json<serde_json::Value>, AppError> {
+) -> Result<Json<Value>, AppError> {
     user.require(Permission::DeleteServer)?;
 
-    let (container_id,): (Option<String>,) =
-        sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
-            .bind(&uuid)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Server '{uuid}' not found")))?;
-
-    if let Some(cid) = container_id {
+    let container_id = store::container_id_of(&state.db, &uuid).await?;
+    if let Some(container_id) = container_id {
         // The row (and with it the port reservation) is only dropped once the container no longer holds the ports.
-        remove_container_if_present(&state.docker, &cid).await?;
+        remove_container_if_present(&state.docker, &container_id).await?;
     }
 
-    sqlx::query("DELETE FROM servers WHERE uuid = ?")
-        .bind(&uuid)
-        .execute(&state.db)
-        .await?;
+    store::delete_server(&state.db, &uuid).await?;
 
     info!(uuid = %uuid, "Server and container deleted successfully");
     Ok(Json(json!({ "success": true, "deleted": uuid })))
+}
+
+/// Seconds Docker waits for the game to exit on its own before killing it.
+const GRACEFUL_STOP_TIMEOUT_SECS: u8 = 15;
+
+#[derive(Clone, Copy)]
+enum PowerAction {
+    Start,
+    Stop,
+    Restart,
+}
+
+impl PowerAction {
+    /// Status recorded right after Docker accepts the action; Docker events correct it if the game then fails.
+    fn resulting_status(self) -> ServerStatus {
+        match self {
+            PowerAction::Start | PowerAction::Restart => ServerStatus::Running,
+            PowerAction::Stop => ServerStatus::Stopped,
+        }
+    }
+}
+
+async fn apply_power_action(
+    state: &AppState,
+    uuid: &str,
+    action: PowerAction,
+) -> Result<Json<Value>, AppError> {
+    let container_id = store::require_container_id(&state.db, uuid).await?;
+    match action {
+        PowerAction::Start => state.docker.start_container(&container_id).await?,
+        PowerAction::Stop => {
+            state
+                .docker
+                .stop_container(&container_id, GRACEFUL_STOP_TIMEOUT_SECS)
+                .await?
+        }
+        PowerAction::Restart => {
+            state
+                .docker
+                .restart_container(&container_id, GRACEFUL_STOP_TIMEOUT_SECS)
+                .await?
+        }
+    }
+
+    let status = action.resulting_status();
+    store::set_status(&state.db, uuid, status, &Utc::now().to_rfc3339()).await?;
+    Ok(Json(json!({ "success": true, "status": status.as_str() })))
+}
+
+/// Live state for the given containers. A Docker failure must not break the list: the servers are still shown,
+/// without live state.
+async fn live_states(
+    docker: &DockerManager,
+    container_ids: &[String],
+) -> HashMap<String, ContainerLiveState> {
+    match docker.container_states(container_ids).await {
+        Ok(states) => states,
+        Err(err) => {
+            warn!(error = %err, "Could not read container states from Docker");
+            HashMap::new()
+        }
+    }
+}
+
+async fn detailed_view(
+    state: &AppState,
+    server: GameServer,
+    live: &HashMap<String, ContainerLiveState>,
+) -> GameServerDetailed {
+    let container_live = server
+        .container_id
+        .as_ref()
+        .and_then(|container_id| live.get(container_id));
+    let docker_status = container_live.map(|state| state.status.clone());
+    let running = container_live.is_some_and(|state| state.running);
+
+    let resolved = state
+        .templates
+        .resolve_for_host(&server.template_id, state.arch)
+        .await
+        .ok();
+    GameServerDetailed {
+        server,
+        docker_status,
+        running,
+        is_emulated: resolved
+            .as_ref()
+            .is_some_and(|resolved| resolved.is_emulated),
+        emulation_layer: resolved.and_then(|resolved| resolved.emulation_layer),
+    }
+}
+
+/// Docker container name: `hornero-` plus the first 8 hex digits of the server uuid.
+pub(crate) fn container_name_for(uuid: &Uuid) -> String {
+    format!("hornero-{:08x}", uuid.as_fields().0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Regression: the name used to be built by slicing the uuid string.
+    #[test]
+    fn container_name_is_hornero_plus_the_first_eight_characters_of_the_uuid() {
+        let fixed = Uuid::parse_str("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d").unwrap();
+        let uuids = std::iter::once(fixed).chain((0..100).map(|_| Uuid::new_v4()));
+
+        for uuid in uuids {
+            let hyphenated = uuid.to_string();
+            assert_eq!(
+                container_name_for(&uuid),
+                format!("hornero-{}", &hyphenated[..8])
+            );
+        }
+    }
+
+    #[test]
+    fn power_actions_record_the_status_they_lead_to() {
+        assert_eq!(PowerAction::Start.resulting_status(), ServerStatus::Running);
+        assert_eq!(
+            PowerAction::Restart.resulting_status(),
+            ServerStatus::Running
+        );
+        assert_eq!(PowerAction::Stop.resulting_status(), ServerStatus::Stopped);
+    }
 }

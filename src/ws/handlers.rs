@@ -10,9 +10,9 @@ use tracing::info;
 
 use crate::auth::ticket::CONSOLE_TICKET_TTL;
 use crate::auth::{load_current_user, AuthUser, CurrentUser, Permission};
-use crate::db::DbPool;
 use crate::error::AppError;
 use crate::server::AppState;
+use crate::servers::store;
 use crate::ws::console::{run_console_session, HEARTBEAT_INTERVAL, MAX_MISSED_HEARTBEATS};
 
 #[derive(Debug, Deserialize)]
@@ -35,7 +35,7 @@ pub async fn issue_console_ticket_handler(
 ) -> Result<impl IntoResponse, AppError> {
     user.require(Permission::UseConsole)?;
     // Checked over HTTP, where the client can read the status code; a refused WebSocket handshake is opaque.
-    console_container_id(&state.db, &uuid).await?;
+    store::require_container_id(&state.db, &uuid).await?;
 
     let ticket = state.console_tickets.issue(user.id, &uuid)?;
     info!(user = %user.username, uuid = %uuid, "Issued console ticket");
@@ -60,7 +60,7 @@ pub async fn server_console_ws_handler(
     info!(user = %user.username, uuid = %uuid, "Authenticated WebSocket console session");
 
     // Looked up again: the server may have been deleted since the ticket was issued.
-    let cid = console_container_id(&state.db, &uuid).await?;
+    let cid = store::require_container_id(&state.db, &uuid).await?;
 
     Ok(ws.on_upgrade(move |socket| handle_console_socket(socket, cid, uuid, state)))
 }
@@ -77,18 +77,6 @@ async fn authorize_console(
     let user = load_current_user(&state.db, user_id).await?;
     user.require(Permission::UseConsole)?;
     Ok(user)
-}
-
-/// Container of a server for the console; 404 when the server does not exist, 400 when it has no container.
-async fn console_container_id(db: &DbPool, server_uuid: &str) -> Result<String, AppError> {
-    let (container_id,): (Option<String>,) =
-        sqlx::query_as("SELECT container_id FROM servers WHERE uuid = ?")
-            .bind(server_uuid)
-            .fetch_optional(db)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("Server '{server_uuid}' not found")))?;
-
-    container_id.ok_or_else(|| AppError::BadRequest("Server has no allocated container".into()))
 }
 
 /// Streams the container's logs to the client until either side ends the session.

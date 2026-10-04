@@ -161,12 +161,8 @@ mod tests {
 
     fn info(status: &str, exit_code: Option<i64>) -> ContainerStatusInfo {
         ContainerStatusInfo {
-            container_id: "any".into(),
             status: status.into(),
-            running: status == "running",
             exit_code,
-            started_at: None,
-            finished_at: None,
         }
     }
 
