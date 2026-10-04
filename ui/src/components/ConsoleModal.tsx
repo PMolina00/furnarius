@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError, api } from '../api';
 import {
+  CONSOLE_STALE_AFTER_MS,
   classifyLogLine,
   consoleSocketUrl,
   isRetryableConsoleFailure,
   type LogLineKind,
+  parseControlMessage,
   reconnectDelayMs,
+  shouldAutoReconnect,
 } from '../consoleLog';
 import { errorMessage } from '../format';
 import type { StatusTone } from '../serverStatus';
@@ -14,7 +17,7 @@ import { StatusBadge } from './Badges';
 import { Button } from './Button';
 import { Modal } from './Modal';
 
-type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
+type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'ended';
 
 const MAX_LOG_LINES = 800;
 const MAX_JITTER_MS = 500;
@@ -38,6 +41,8 @@ function connectionBadge(state: ConnectionState, attempt: number): { tone: Statu
       return { tone: 'info', label: `Reconectando · intento ${attempt}` };
     case 'disconnected':
       return { tone: 'err', label: 'Desconectado' };
+    case 'ended':
+      return { tone: 'idle', label: 'Salida finalizada' };
   }
 }
 
@@ -48,6 +53,7 @@ export function ConsoleModal() {
   const [connection, setConnection] = useState<ConnectionState>('disconnected');
   const [attempt, setAttempt] = useState(0);
   const socketRef = useRef<WebSocket | null>(null);
+  const reconnectRef = useRef<(() => void) | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
   const historyRef = useRef<string[]>([]);
@@ -61,6 +67,7 @@ export function ConsoleModal() {
     let disposed = false;
     let reconnectAttempt = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+    let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
 
     setLogs([`[Sistema] Conectando a la consola en vivo de '${server.name}'...`]);
     stickToBottomRef.current = true;
@@ -101,19 +108,39 @@ export function ConsoleModal() {
       socket.binaryType = 'arraybuffer';
       const decoder = new TextDecoder('utf-8');
 
+      // Browsers never expose ping frames, so the server's heartbeat text frames are the only sign of life; a
+      // silent connection is closed here, which goes through onclose into the normal backoff reconnect.
+      const armWatchdog = () => {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = setTimeout(() => socket.close(), CONSOLE_STALE_AFTER_MS);
+      };
+
       socket.onopen = () => {
+        armWatchdog();
         reconnectAttempt = 0;
         setConnection('connected');
         appendLines(['[Sistema] Conexión WebSocket establecida. Transmisión binaria activa.']);
       };
 
       socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
-        const text = typeof event.data === 'string' ? event.data : decoder.decode(event.data);
+        if (typeof event.data === 'string') {
+          // Text frames are control messages, never log output.
+          if (parseControlMessage(event.data)?.type === 'heartbeat') armWatchdog();
+          return;
+        }
+        armWatchdog();
+        const text = decoder.decode(event.data);
         appendLines(text.split('\n').filter((line) => line.trim().length > 0));
       };
 
-      socket.onclose = () => {
+      socket.onclose = (event) => {
+        clearTimeout(watchdogTimer);
         if (disposed) return;
+        if (!shouldAutoReconnect(event.code)) {
+          setConnection('ended');
+          appendLines(['[Sistema] El servidor dejó de emitir salida (detenido o eliminado).']);
+          return;
+        }
         scheduleReconnect();
       };
 
@@ -121,11 +148,17 @@ export function ConsoleModal() {
       socketRef.current = socket;
     };
 
+    reconnectRef.current = () => {
+      reconnectAttempt = 0;
+      void connect();
+    };
     void connect();
 
     return () => {
       disposed = true;
+      reconnectRef.current = null;
       clearTimeout(reconnectTimer);
+      clearTimeout(watchdogTimer);
       socketRef.current?.close();
       socketRef.current = null;
     };
@@ -189,6 +222,11 @@ export function ConsoleModal() {
       headerExtra={
         <>
           <StatusBadge tone={badge.tone} label={badge.label} />
+          {connection === 'ended' && (
+            <Button variant="ghost" onClick={() => reconnectRef.current?.()}>
+              Reconectar
+            </Button>
+          )}
           <Button variant="ghost" onClick={() => setLogs([])}>
             Limpiar
           </Button>

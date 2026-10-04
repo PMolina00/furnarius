@@ -28,3 +28,29 @@ export function isRetryableConsoleFailure(status: number | undefined): boolean {
   if (status === undefined) return true;
   return status === 408 || status === 429 || status >= 500;
 }
+
+/** Close code the server sends when the container's output ended (stopped or removed). */
+export const CLOSE_OUTPUT_ENDED = 4001;
+/** The server sends a heartbeat every 15 s; three missed heartbeats mean the connection is dead. */
+export const CONSOLE_STALE_AFTER_MS = 45_000;
+
+export type ConsoleControlMessage = { type: 'heartbeat' };
+
+/** Parses a server text frame; unknown or malformed frames return null and are ignored (never shown as log lines). */
+export function parseControlMessage(text: string): ConsoleControlMessage | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof value === 'object' && value !== null && 'type' in value && value.type === 'heartbeat') {
+    return { type: 'heartbeat' };
+  }
+  return null;
+}
+
+/** Whether a closed console should reconnect on its own: not after the container's output ended. */
+export function shouldAutoReconnect(closeCode: number): boolean {
+  return closeCode !== CLOSE_OUTPUT_ENDED;
+}

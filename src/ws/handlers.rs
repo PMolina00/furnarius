@@ -1,20 +1,19 @@
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::{WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::Json;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use std::time::Duration;
-use tokio::time::interval;
-use tracing::{error, info, warn};
+use tracing::info;
 
 use crate::auth::ticket::CONSOLE_TICKET_TTL;
 use crate::auth::{load_current_user, AuthUser, CurrentUser, Permission};
 use crate::db::DbPool;
 use crate::error::AppError;
 use crate::server::AppState;
+use crate::ws::console::{run_console_session, HEARTBEAT_INTERVAL, MAX_MISSED_HEARTBEATS};
 
 #[derive(Debug, Deserialize)]
 pub struct ConsoleQuery {
@@ -92,7 +91,7 @@ async fn console_container_id(db: &DbPool, server_uuid: &str) -> Result<String, 
     container_id.ok_or_else(|| AppError::BadRequest("Server has no allocated container".into()))
 }
 
-/// Manages bidirectional WebSocket event loop with Ping/Pong heartbeats and binary log streaming.
+/// Streams the container's logs to the client until either side ends the session.
 async fn handle_console_socket(
     socket: WebSocket,
     container_id: String,
@@ -100,78 +99,18 @@ async fn handle_console_socket(
     state: Arc<AppState>,
 ) {
     let (mut sender, mut receiver) = socket.split();
-
-    // Attach to real-time Docker logs stream
-    let log_stream = state.docker.stream_logs(&container_id);
-    let mut pinned_logs = Box::pin(log_stream);
-
-    // Rule 4.1: Heartbeat mechanism (Ping/Pong every 15s)
-    let mut ping_interval = interval(Duration::from_secs(15));
+    let mut logs = Box::pin(state.docker.stream_logs(&container_id));
 
     info!(uuid = %uuid, container = %container_id, "Live console streaming session started");
-
-    loop {
-        tokio::select! {
-            // Heartbeat tick
-            _ = ping_interval.tick() => {
-                if let Err(err) = sender.send(Message::Ping(vec![1, 2, 3, 4].into())).await {
-                    warn!(error = %err, "WebSocket client dropped connection during ping");
-                    break;
-                }
-            }
-
-            // Incoming container stdout/stderr logs
-            Some(log_chunk) = pinned_logs.next() => {
-                match log_chunk {
-                    Ok(output) => {
-                        // Rule 4.2: Transmit raw binary chunks (Bytes) to avoid JSON string overhead
-                        let bytes = output.into_bytes();
-                        if let Err(err) = sender.send(Message::Binary(bytes)).await {
-                            warn!(error = %err, "WebSocket failed to deliver binary log chunk to client");
-                            break;
-                        }
-                    }
-                    Err(err) => {
-                        warn!(error = %err, "Log stream encountered error");
-                        break;
-                    }
-                }
-            }
-
-            // Incoming client message (stdin command or close frame)
-            client_msg = receiver.next() => {
-                match client_msg {
-                    Some(Ok(Message::Text(cmd))) => {
-                        info!(uuid = %uuid, cmd = %cmd.trim(), "Received stdin command from console client");
-                        // In future phase, forward directly into container stdin pipe
-                    }
-                    Some(Ok(Message::Binary(bin_cmd))) => {
-                        if let Ok(text) = std::str::from_utf8(&bin_cmd) {
-                            info!(uuid = %uuid, cmd = %text.trim(), "Received binary stdin command from console client");
-                        }
-                    }
-                    Some(Ok(Message::Pong(_))) => {
-                        // Healthy heartbeat response received from client
-                    }
-                    Some(Ok(Message::Close(_))) => {
-                        info!(uuid = %uuid, "Client gracefully closed WebSocket console session");
-                        break;
-                    }
-                    Some(Err(err)) => {
-                        error!(error = %err, "WebSocket communication error");
-                        break;
-                    }
-                    None => {
-                        // Stream finished
-                        break;
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-
-    info!(uuid = %uuid, "Live console streaming session terminated cleanly");
+    let end = run_console_session(
+        &mut sender,
+        &mut receiver,
+        &mut logs,
+        HEARTBEAT_INTERVAL,
+        MAX_MISSED_HEARTBEATS,
+    )
+    .await;
+    info!(uuid = %uuid, reason = ?end, "Live console streaming session ended");
 }
 
 #[cfg(test)]

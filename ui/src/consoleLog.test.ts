@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { classifyLogLine, consoleSocketUrl, isRetryableConsoleFailure, reconnectDelayMs } from './consoleLog';
+import {
+  CLOSE_OUTPUT_ENDED,
+  CONSOLE_STALE_AFTER_MS,
+  classifyLogLine,
+  consoleSocketUrl,
+  isRetryableConsoleFailure,
+  parseControlMessage,
+  reconnectDelayMs,
+  shouldAutoReconnect,
+} from './consoleLog';
 
 describe('classifyLogLine', () => {
   it('detects panel system messages', () => {
@@ -69,5 +78,34 @@ describe('isRetryableConsoleFailure', () => {
     for (const status of [400, 401, 403, 404]) {
       expect(isRetryableConsoleFailure(status), String(status)).toBe(false);
     }
+  });
+});
+
+describe('parseControlMessage', () => {
+  it('recognizes the heartbeat frame', () => {
+    expect(parseControlMessage('{"type":"heartbeat"}')).toEqual({ type: 'heartbeat' });
+  });
+
+  it('ignores unknown or malformed frames', () => {
+    for (const text of ['{"type":"other"}', 'not json', 'null', '[]', '{"kind":"heartbeat"}']) {
+      expect(parseControlMessage(text)).toBeNull();
+    }
+  });
+});
+
+describe('shouldAutoReconnect', () => {
+  it('reconnects after ordinary closes', () => {
+    for (const code of [1000, 1005, 1006, 1011]) expect(shouldAutoReconnect(code)).toBe(true);
+  });
+
+  /** Regression: reconnecting to a stopped container replays the last lines and closes again, forever. */
+  it('does not reconnect after the output ended', () => {
+    expect(shouldAutoReconnect(4001)).toBe(false);
+    expect(shouldAutoReconnect(CLOSE_OUTPUT_ENDED)).toBe(false);
+  });
+
+  it('keeps the client constants in step with the server heartbeat', () => {
+    expect(CLOSE_OUTPUT_ENDED).toBe(4001);
+    expect(CONSOLE_STALE_AFTER_MS).toBe(3 * 15_000);
   });
 });

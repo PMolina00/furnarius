@@ -58,7 +58,7 @@
   * El servidor comprueba el rol en cada petición leyéndolo de la base de datos: borrar o degradar a un usuario surte efecto de inmediato, aunque su sesión siga abierta.
 * 📥 **Auto-pull de imágenes:** si la imagen de la plantilla no existe localmente, se descarga del registro (GHCR, Docker Hub) antes de crear el contenedor.
 * 📊 **Límites de recursos estrictos:** cada contenedor se crea con límite duro de RAM y `cpu_shares`.
-* ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat y reconexión automática. *El envío de comandos al contenedor está en desarrollo.*
+* ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat (detección de conexiones caídas en ambos extremos) y reconexión automática; si el servidor se detiene, la consola lo indica y ofrece reconectar. *El envío de comandos al contenedor está en desarrollo.*
 * 📦 **Motor de plantillas agnóstico:** cada juego se define en un YAML dentro de `templates/`, sin recompilar el núcleo.
 * 🖥️ **Panel web moderno:** tema oscuro, navegación lateral, estados claros, filtros y vista móvil.
 
