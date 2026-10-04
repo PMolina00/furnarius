@@ -20,7 +20,7 @@ axum = { version = "0.8", features = ["ws", "macros"] }
 bollard = "0.18"
 
 # Database (Embedded SQLite async)
-sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio", "macros"] }
 
 # Authentication & Crypto
 argon2 = { version = "0.5", features = ["std"] }
