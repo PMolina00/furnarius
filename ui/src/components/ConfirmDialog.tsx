@@ -8,15 +8,19 @@ import { Modal } from './Modal';
 export function ConfirmDialog() {
   const request = pendingConfirmation.value;
   const [typedText, setTypedText] = useState('');
+  const [optionChecked, setOptionChecked] = useState(false);
 
-  useEffect(() => setTypedText(''), [request]);
+  useEffect(() => {
+    setTypedText('');
+    setOptionChecked(false);
+  }, [request]);
 
   if (!request) return null;
 
   const canConfirm = !request.typeToConfirm || typedText === request.typeToConfirm;
   const cancel = () => settleConfirmation(false);
   const confirm = () => {
-    if (canConfirm) settleConfirmation(true);
+    if (canConfirm) settleConfirmation(true, optionChecked);
   };
 
   return (
@@ -62,6 +66,25 @@ export function ConfirmDialog() {
                 className={INPUT_CLASSES}
               />
             </Field>
+          )}
+          {request.option && (
+            <div className="flex flex-col gap-2">
+              <label htmlFor="confirm-option" className="flex cursor-pointer items-center gap-2 text-[13px] text-fg">
+                <input
+                  id="confirm-option"
+                  type="checkbox"
+                  checked={optionChecked}
+                  onChange={(event) => setOptionChecked(event.currentTarget.checked)}
+                />
+                {request.option.label}
+              </label>
+              {optionChecked && (
+                <p className="flex items-start gap-2 text-xs text-warn">
+                  <Icon name="alert" className="mt-0.5 h-4 w-4 flex-none" />
+                  {request.option.warning}
+                </p>
+              )}
+            </div>
           )}
         </div>
       </div>

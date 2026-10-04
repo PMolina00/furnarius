@@ -71,17 +71,26 @@ where
     Err(persist_error)
 }
 
+/// What happened to a container the caller asked to remove.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ContainerRemoval {
+    Removed,
+    /// Docker no longer knew the container, so nothing (including its volumes) could be removed through it.
+    AlreadyGone,
+}
+
 /// A container that is already gone counts as removed; any other failure is kept.
 pub(crate) fn container_removal_outcome(
     result: Result<(), AppError>,
     container_id: &str,
-) -> Result<(), AppError> {
+) -> Result<ContainerRemoval, AppError> {
     match result {
+        Ok(()) => Ok(ContainerRemoval::Removed),
         Err(err) if is_not_found(&err) => {
             info!(container = %container_id, "Container was already gone");
-            Ok(())
+            Ok(ContainerRemoval::AlreadyGone)
         }
-        other => other,
+        Err(err) => Err(err),
     }
 }
 
@@ -89,8 +98,18 @@ pub(crate) fn container_removal_outcome(
 pub(crate) async fn remove_container_if_present(
     docker: &DockerManager,
     container_id: &str,
-) -> Result<(), AppError> {
-    container_removal_outcome(docker.remove_container(container_id).await, container_id)
+    delete_volumes: bool,
+) -> Result<ContainerRemoval, AppError> {
+    container_removal_outcome(
+        docker.remove_container(container_id, delete_volumes).await,
+        container_id,
+    )
+}
+
+/// World data is only reported as deleted when it was asked for and this very request removed the container;
+/// a container that was already gone leaves its volumes behind.
+pub(crate) fn world_data_deleted(requested: bool, removal: Option<ContainerRemoval>) -> bool {
+    requested && removal == Some(ContainerRemoval::Removed)
 }
 
 #[cfg(test)]
@@ -242,8 +261,23 @@ mod tests {
 
     #[test]
     fn removal_outcome_treats_a_missing_container_as_removed() {
-        assert!(container_removal_outcome(Ok(()), "c-1").is_ok());
-        assert!(container_removal_outcome(Err(docker_error(404)), "c-1").is_ok());
+        assert!(matches!(
+            container_removal_outcome(Ok(()), "c-1"),
+            Ok(ContainerRemoval::Removed)
+        ));
+        assert!(matches!(
+            container_removal_outcome(Err(docker_error(404)), "c-1"),
+            Ok(ContainerRemoval::AlreadyGone)
+        ));
+    }
+
+    #[test]
+    fn world_data_is_deleted_only_when_requested_and_the_container_was_removed() {
+        use ContainerRemoval::{AlreadyGone, Removed};
+        assert!(world_data_deleted(true, Some(Removed)));
+        assert!(!world_data_deleted(true, Some(AlreadyGone)));
+        assert!(!world_data_deleted(true, None));
+        assert!(!world_data_deleted(false, Some(Removed)));
     }
 
     // Regression: every removal error used to be ignored before the row was deleted.

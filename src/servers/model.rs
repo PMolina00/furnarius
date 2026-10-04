@@ -37,6 +37,15 @@ pub struct CreateServerRequest {
     pub environment: Option<HashMap<String, String>>,
 }
 
+/// Query of `DELETE /api/servers/{uuid}`. Unknown fields are rejected so a misspelled option can never silently
+/// keep or drop world data.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeleteServerQuery {
+    #[serde(default)]
+    pub delete_data: bool,
+}
+
 /// Request payload to change the resource limits of a deployed server; omitted fields keep their stored value.
 /// Unknown fields are rejected so a misspelled field cannot silently do nothing.
 #[derive(Debug, Deserialize)]

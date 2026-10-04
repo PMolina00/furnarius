@@ -123,9 +123,14 @@ describe('api path encoding', () => {
     ['startServer', (id: string) => api.startServer(id)],
     ['stopServer', (id: string) => api.stopServer(id)],
     ['restartServer', (id: string) => api.restartServer(id)],
-    ['deleteServer', (id: string) => api.deleteServer(id)],
+    ['deleteServer', (id: string) => api.deleteServer(id, false)],
   ])('T19: %s encodes the server uuid', async (_name, call) => {
     const path = await requestedPath(() => call('x/../y'));
     expect(path).toContain('x%2F..%2Fy');
+  });
+
+  it('T16: deleteServer asks for the world data only when requested', async () => {
+    await expect(requestedPath(() => api.deleteServer('a b', true))).resolves.toBe('/api/servers/a%20b?delete_data=true');
+    await expect(requestedPath(() => api.deleteServer('a b', false))).resolves.toBe('/api/servers/a%20b');
   });
 });

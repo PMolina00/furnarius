@@ -1,4 +1,5 @@
-use axum::extract::{Path, State};
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Path, Query, State};
 use axum::Json;
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -12,10 +13,11 @@ use crate::docker::{ContainerLiveState, DockerManager};
 use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::lifecycle::{
-    persist_or_discard, remove_container_if_present, update_then_persist,
+    persist_or_discard, remove_container_if_present, update_then_persist, world_data_deleted,
 };
 use crate::servers::model::{
-    CreateServerRequest, GameServer, GameServerDetailed, ServerResources, UpdateResourcesRequest,
+    CreateServerRequest, DeleteServerQuery, GameServer, GameServerDetailed, ServerResources,
+    UpdateResourcesRequest,
 };
 use crate::servers::secrets::mask_secret_environment;
 use crate::servers::status::ServerStatus;
@@ -92,7 +94,8 @@ pub async fn create_server_handler(
             },
             &port_plan.bindings,
         ),
-        || state.docker.remove_container(&container_id),
+        // The container never started, so its volumes are empty and would only leak on every failed deploy.
+        || state.docker.remove_container(&container_id, true),
     )
     .await?;
 
@@ -258,24 +261,34 @@ pub async fn restart_server_handler(
     apply_power_action(&state, &uuid, PowerAction::Restart).await
 }
 
-/// Handler for DELETE /api/servers/:uuid
+/// Handler for DELETE /api/servers/:uuid?delete_data=<bool> - Removes the server; its anonymous volumes (the
+/// world) are only removed when `delete_data` is true.
 pub async fn delete_server_handler(
     AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
+    query: Result<Query<DeleteServerQuery>, QueryRejection>,
 ) -> Result<Json<Value>, AppError> {
     user.require(Permission::DeleteServer)?;
+    // Parsed after the permission check so non-admins learn nothing from a 400; the raw rejection is not echoed.
+    let Query(DeleteServerQuery { delete_data }) =
+        query.map_err(|_| AppError::BadRequest("delete_data must be true or false".into()))?;
 
-    let container_id = store::container_id_of(&state.db, &uuid).await?;
-    if let Some(container_id) = container_id {
+    let removal = match store::container_id_of(&state.db, &uuid).await? {
         // The row (and with it the port reservation) is only dropped once the container no longer holds the ports.
-        remove_container_if_present(&state.docker, &container_id).await?;
-    }
+        Some(container_id) => {
+            Some(remove_container_if_present(&state.docker, &container_id, delete_data).await?)
+        }
+        None => None,
+    };
 
     store::delete_server(&state.db, &uuid).await?;
 
-    info!(uuid = %uuid, "Server and container deleted successfully");
-    Ok(Json(json!({ "success": true, "deleted": uuid })))
+    let data_deleted = world_data_deleted(delete_data, removal);
+    info!(uuid = %uuid, data_deleted, "Server and container deleted successfully");
+    Ok(Json(
+        json!({ "success": true, "deleted": uuid, "data_deleted": data_deleted }),
+    ))
 }
 
 #[derive(Clone, Copy)]

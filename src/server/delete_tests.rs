@@ -86,3 +86,134 @@ async fn deleting_keeps_the_row_when_docker_cannot_remove_the_container() {
     assert_eq!(count(&state, "servers").await, 1);
     assert_eq!(count(&state, "server_ports").await, 1);
 }
+
+async fn delete(
+    state: &Arc<AppState>,
+    uri: &str,
+    bearer: Option<&str>,
+) -> (StatusCode, Option<serde_json::Value>) {
+    send(state, Method::DELETE, uri, bearer, None).await
+}
+
+#[tokio::test]
+async fn an_invalid_delete_data_value_is_a_json_400_and_keeps_the_row() {
+    let (state, _dir) = test_state().await;
+    let bearer = admin_bearer(&state).await;
+    insert_server(&state, "s-1", None).await;
+
+    let (status, body) = delete(&state, "/api/servers/s-1?delete_data=maybe", Some(&bearer)).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let message = body.unwrap()["error"].as_str().unwrap().to_string();
+    assert_eq!(message, "delete_data must be true or false");
+    assert_eq!(count(&state, "servers").await, 1);
+}
+
+#[tokio::test]
+async fn an_unknown_query_field_is_a_400_and_keeps_the_row() {
+    let (state, _dir) = test_state().await;
+    let bearer = admin_bearer(&state).await;
+    insert_server(&state, "s-1", None).await;
+
+    let (status, _) = delete(
+        &state,
+        "/api/servers/s-1?delete_data=true&purge=1",
+        Some(&bearer),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(count(&state, "servers").await, 1);
+}
+
+#[tokio::test]
+async fn an_editor_deleting_with_data_is_forbidden_before_the_query_is_parsed() {
+    let (state, _dir) = test_state().await;
+    let editor_id = insert_user(&state.db, "editor", "editor").await;
+    let editor = format!(
+        "Bearer {}",
+        generate_jwt(editor_id, &state.jwt_keys).unwrap()
+    );
+    insert_server(&state, "s-1", None).await;
+
+    let (status, _) = delete(&state, "/api/servers/s-1?delete_data=true", Some(&editor)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = delete(&state, "/api/servers/s-1?delete_data=maybe", Some(&editor)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(count(&state, "servers").await, 1);
+}
+
+#[tokio::test]
+async fn deleting_with_data_requires_authentication() {
+    let (state, _dir) = test_state().await;
+    insert_server(&state, "s-1", None).await;
+
+    let (status, _) = delete(&state, "/api/servers/s-1?delete_data=true", None).await;
+
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(count(&state, "servers").await, 1);
+}
+
+#[tokio::test]
+async fn deleting_an_unknown_server_with_data_is_a_404() {
+    let (state, _dir) = test_state().await;
+    let bearer = admin_bearer(&state).await;
+
+    let (status, _) = delete(
+        &state,
+        "/api/servers/missing?delete_data=true",
+        Some(&bearer),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn deleting_with_data_a_server_without_container_reports_no_data_deleted() {
+    let (state, _dir) = test_state().await;
+    let bearer = admin_bearer(&state).await;
+    insert_server(&state, "no-container", None).await;
+
+    let (status, body) = delete(
+        &state,
+        "/api/servers/no-container?delete_data=true",
+        Some(&bearer),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK);
+    let body = body.unwrap();
+    assert_eq!(body["data_deleted"], false);
+    assert_eq!(body["deleted"], "no-container");
+    assert_eq!(count(&state, "servers").await, 0);
+}
+
+#[tokio::test]
+async fn deleting_without_the_query_reports_no_data_deleted() {
+    let (state, _dir) = test_state().await;
+    let bearer = admin_bearer(&state).await;
+    insert_server(&state, "no-container", None).await;
+
+    let (status, body) = delete(&state, "/api/servers/no-container", Some(&bearer)).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.unwrap()["data_deleted"], false);
+}
+
+#[tokio::test]
+async fn deleting_with_data_keeps_the_row_when_docker_is_unreachable() {
+    let (state, _dir) = test_state().await;
+    let bearer = admin_bearer(&state).await;
+    insert_server(&state, "with-container", Some("c-1")).await;
+
+    let (status, _) = delete(
+        &state,
+        "/api/servers/with-container?delete_data=true",
+        Some(&bearer),
+    )
+    .await;
+
+    assert!(!status.is_success(), "{status}");
+    assert_eq!(count(&state, "servers").await, 1);
+}

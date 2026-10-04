@@ -24,28 +24,45 @@ export function showToast(kind: ToastKind, title: string, detail?: string): void
   setTimeout(() => dismissToast(id), TOAST_LIFETIME_MS);
 }
 
+export interface ConfirmationOption {
+  label: string;
+  warning: string;
+}
+
 export interface ConfirmationRequest {
   title: string;
   message: string;
   confirmLabel: string;
   typeToConfirm?: string;
+  option?: ConfirmationOption;
+}
+
+export interface ConfirmationResult {
+  confirmed: boolean;
+  optionChecked: boolean;
 }
 
 interface PendingConfirmation extends ConfirmationRequest {
-  resolve: (confirmed: boolean) => void;
+  resolve: (result: ConfirmationResult) => void;
 }
+
+const CANCELLED: ConfirmationResult = { confirmed: false, optionChecked: false };
 
 export const pendingConfirmation = signal<PendingConfirmation | null>(null);
 
-export function requestConfirmation(request: ConfirmationRequest): Promise<boolean> {
+export function requestConfirmationWithOption(request: ConfirmationRequest): Promise<ConfirmationResult> {
   // Only one dialog can be open: a newer request cancels the previous one.
-  pendingConfirmation.value?.resolve(false);
+  pendingConfirmation.value?.resolve(CANCELLED);
   return new Promise((resolve) => {
     pendingConfirmation.value = { ...request, resolve };
   });
 }
 
-export function settleConfirmation(confirmed: boolean): void {
-  pendingConfirmation.value?.resolve(confirmed);
+export async function requestConfirmation(request: ConfirmationRequest): Promise<boolean> {
+  return (await requestConfirmationWithOption(request)).confirmed;
+}
+
+export function settleConfirmation(confirmed: boolean, optionChecked = false): void {
+  pendingConfirmation.value?.resolve({ confirmed, optionChecked: confirmed && optionChecked });
   pendingConfirmation.value = null;
 }

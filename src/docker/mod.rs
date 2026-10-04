@@ -371,17 +371,20 @@ impl DockerManager {
         Ok(())
     }
 
-    /// Removes a container.
-    pub async fn remove_container(&self, container_id_or_name: &str) -> Result<(), AppError> {
-        let options = RemoveContainerOptions {
-            force: true,
-            v: false,
-            link: false,
-        };
+    /// Removes a container. With `delete_volumes` the container's anonymous volumes (where images such as
+    /// Minecraft keep the world) go with it; named volumes and bind mounts are never touched.
+    pub async fn remove_container(
+        &self,
+        container_id_or_name: &str,
+        delete_volumes: bool,
+    ) -> Result<(), AppError> {
         self.client()?
-            .remove_container(container_id_or_name, Some(options))
+            .remove_container(
+                container_id_or_name,
+                Some(remove_container_options(delete_volumes)),
+            )
             .await?;
-        info!(container = %container_id_or_name, "Container removed");
+        info!(container = %container_id_or_name, delete_volumes, "Container removed");
         Ok(())
     }
 
@@ -500,6 +503,15 @@ pub(crate) fn memory_mb_to_bytes(memory_mb: u64) -> Result<i64, AppError> {
         .checked_mul(1024 * 1024)
         .and_then(|bytes| i64::try_from(bytes).ok())
         .ok_or_else(|| AppError::BadRequest("Memory limit is too large".into()))
+}
+
+/// Removal is always forced so a running server can be deleted; `v` only adds the removal of anonymous volumes.
+pub(crate) fn remove_container_options(delete_volumes: bool) -> RemoveContainerOptions {
+    RemoveContainerOptions {
+        force: true,
+        v: delete_volumes,
+        link: false,
+    }
 }
 
 /// Docker update payload for new limits. Swap is sent together with memory (twice the memory, the ratio Docker
@@ -676,6 +688,23 @@ mod tests {
             memory_mb_to_bytes(8_796_093_022_207).unwrap(),
             i64::MAX - 1_048_575
         );
+    }
+
+    #[test]
+    fn removal_with_volumes_is_forced_and_removes_anonymous_volumes() {
+        let options = remove_container_options(true);
+        assert!(options.v);
+        assert!(options.force);
+        assert!(!options.link);
+    }
+
+    // Regression guard: deleting without the opt-in must keep the world data, as it always did.
+    #[test]
+    fn removal_without_volumes_keeps_them_and_stays_forced() {
+        let options = remove_container_options(false);
+        assert!(!options.v);
+        assert!(options.force);
+        assert!(!options.link);
     }
 
     #[test]

@@ -246,6 +246,16 @@ security:
 
 **Borrado.** Al borrar un servidor, si Docker no puede eliminar el contenedor, el servidor no se borra y se muestra el error (reintenta cuando Docker responda). Si falla el guardado de un servidor recién desplegado, su contenedor se elimina para no dejar puertos ocupados.
 
+**Datos del mundo al borrar.** El diálogo de borrado ofrece la casilla «Borrar también los datos del mundo», desmarcada por defecto. Sin marcarla, el contenedor se elimina pero sus volúmenes anónimos de Docker (donde imágenes como la de Minecraft guardan el mundo, normalmente en `/var/lib/docker/volumes/<id>/_data`) se conservan. Marcándola se eliminan junto con el contenedor y la acción es permanente; si el contenedor ya no existía en Docker no hay nada que borrar por esa vía y la interfaz lo avisa. Hornero no crea volúmenes con nombre ni montajes del host, así que esta opción solo afecta a los volúmenes anónimos del contenedor.
+
+Para ver los volúmenes de un servidor antes de borrarlo (`<8 hex>` son los 8 primeros caracteres del UUID del servidor):
+
+```bash
+docker inspect hornero-<8 hex> --format '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}'
+```
+
+Para limpiar a mano los datos que quedaron tras borrar sin la casilla, lista los volúmenes huérfanos con `docker volume ls -f dangling=true` y elimina el que corresponda con `docker volume rm <nombre>`. Evita `docker volume prune`: borra también los volúmenes sin uso de otras aplicaciones.
+
 ---
 
 ## 🤝 Cómo Contribuir

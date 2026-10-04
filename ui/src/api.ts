@@ -107,8 +107,11 @@ export const api = {
     request<{ success: boolean; status: string }>(`/api/servers/${encodeURIComponent(uuid)}/stop`, { method: 'POST' }),
   restartServer: (uuid: string) =>
     request<{ success: boolean; status: string }>(`/api/servers/${encodeURIComponent(uuid)}/restart`, { method: 'POST' }),
-  deleteServer: (uuid: string) =>
-    request<{ success: boolean; deleted: string }>(`/api/servers/${encodeURIComponent(uuid)}`, { method: 'DELETE' }),
+  deleteServer: (uuid: string, deleteData: boolean) =>
+    request<{ success: boolean; deleted: string; data_deleted: boolean }>(
+      `/api/servers/${encodeURIComponent(uuid)}${deleteData ? '?delete_data=true' : ''}`,
+      { method: 'DELETE' },
+    ),
   createConsoleTicket: (uuid: string) =>
     request<ConsoleTicket>(`/api/servers/${encodeURIComponent(uuid)}/console/ticket`, { method: 'POST' }),
 
