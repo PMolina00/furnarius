@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 use crate::arch::HostArch;
+use crate::auth::rate_limit::LoginLimiter;
 use crate::auth::ticket::ConsoleTickets;
 use crate::auth::JwtKeys;
 use crate::db::{init_db, DbPool};
@@ -63,6 +64,7 @@ pub(crate) async fn test_state() -> (Arc<AppState>, TestDir) {
         templates,
         jwt_keys: JwtKeys::from_secret(TEST_JWT_SECRET),
         console_tickets: ConsoleTickets::default(),
+        login_limiter: LoginLimiter::default(),
     });
     (state, dir)
 }
@@ -92,6 +94,28 @@ pub(crate) async fn insert_user_with_password_hash(
     .await
     .unwrap()
     .last_insert_rowid()
+}
+
+/// Runs one test of this test binary in a child process with output capture disabled and `env_key` set, for
+/// checks that need a fresh process (process-wide state such as a `OnceCell`) or the real stdout. Asserts that
+/// exactly that test ran and passed, and returns the child's output.
+pub(crate) fn run_test_in_child(
+    test_path: &str,
+    env_key: &str,
+    env_value: &std::ffi::OsStr,
+) -> std::process::Output {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([test_path, "--exact", "--nocapture", "--test-threads=1"])
+        .env(env_key, env_value)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("test result: ok. 1 passed"),
+        "child test {test_path} did not pass alone:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
 }
 
 /// Sends one request through a fresh `create_router` and returns the status and the body parsed as JSON

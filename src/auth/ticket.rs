@@ -76,9 +76,12 @@ impl ConsoleTickets {
         }
 
         if pending.len() >= MAX_OUTSTANDING_TICKETS {
-            return Err(AppError::TooManyRequests(
-                "Too many console connections are being opened; try again in a few seconds".into(),
-            ));
+            return Err(AppError::TooManyRequests {
+                message:
+                    "Too many console connections are being opened; try again in a few seconds"
+                        .into(),
+                retry_after_secs: None,
+            });
         }
 
         pending.insert(
@@ -299,7 +302,7 @@ mod tests {
 
         let result = tickets.issue_at(2000, SRV_A, t0);
         assert!(
-            matches!(result, Err(AppError::TooManyRequests(_))),
+            matches!(result, Err(AppError::TooManyRequests { .. })),
             "{result:?}"
         );
         // Other users' tickets are never evicted to make room.

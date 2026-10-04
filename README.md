@@ -51,7 +51,7 @@
 * 🚀 **Binario estático único:** un solo ejecutable, sin librerías dinámicas ni runtimes externos.
 * 👻 **Modo demonio:** se ejecuta en segundo plano (`--daemon` / `start`) y se gestiona con `status` y `stop`.
 * 🔑 **Autenticación:** contraseñas con **Argon2id** (en `spawn_blocking` para no frenar el runtime async) y sesiones con **JWT** que expiran a las 24 h. Toda la API requiere sesión salvo `/api/health` (solo devuelve el estado) y `/api/auth/login`.
-* 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria; `hornero reset-password` permite recuperar el acceso.
+* 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria que no se muestra en consola: se guarda en `data/initial_credentials.txt`, legible solo por tu usuario. `hornero reset-password` permite recuperar el acceso.
 * 👥 **Roles:**
   * `admin`: acceso total, incluida la gestión de usuarios.
   * `editor`: despliega, inicia, detiene y reinicia servidores, usa la consola y ve las plantillas y la información del sistema. No puede eliminar servidores, recargar plantillas ni gestionar usuarios.
@@ -126,12 +126,14 @@ hornero/
 # Ejecutar en primer plano (logs en consola)
 .\target\release\hornero.exe
 
-# Restablecer la contraseña de admin (aleatoria o la que indiques)
+# Restablecer la contraseña de admin (aleatoria o la que indiques, mínimo 12 caracteres)
 .\target\release\hornero.exe reset-password
-.\target\release\hornero.exe reset-password mi_clave_secreta
+.\target\release\hornero.exe reset-password mi-clave-secreta-larga
 ```
 
-Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` se muestra en consola y se guarda en `data/initial_credentials.txt` (cámbiala y borra ese archivo).
+Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` **no se muestra en consola**: se guarda en `data/initial_credentials.txt` con permisos `0600` (solo en Linux/macOS; en Windows el archivo hereda los permisos de la carpeta `data/`). Inicia sesión, cámbiala y borra ese archivo; mientras exista, Hornero mostrará un aviso en cada arranque.
+
+`reset-password` sin argumento genera una contraseña nueva y la escribe en ese mismo archivo. Con argumento, la contraseña debe tener al menos 12 caracteres y no se imprime (ten en cuenta que queda en el historial de la terminal). En ambos casos la cuenta `admin` recupera el rol de administrador.
 
 ---
 
@@ -145,7 +147,7 @@ Todo se configura con variables de entorno:
 | `DATABASE_URL` | `sqlite:data/hornero.db` | Base de datos SQLite. |
 | `TEMPLATES_DIR` | `templates` | Carpeta de plantillas YAML. |
 | `JWT_SECRET` | generada | Clave para firmar las sesiones, de al menos 32 bytes (por ejemplo, `openssl rand -hex 32`). Si no la defines, en el primer inicio se genera una aleatoria y se guarda en `data/jwt_secret` (permisos `0600` en Linux; en Windows hereda los permisos de la carpeta `data/`). Si la defines con menos de 32 bytes, o si `data/jwt_secret` está vacío o dañado, Hornero no arranca. |
-| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional). |
+| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional, 12–128 caracteres; si es más corta, Hornero no arranca). |
 | `RUST_LOG` | `hornero=info` | Nivel de logs. |
 
 Al iniciar, Hornero aplica las migraciones pendientes de `migrations/` sobre la base existente sin perder datos. Si la base fue actualizada por una versión más nueva de Hornero, o si una migración ya publicada fue modificada, no arranca: no hay vuelta atrás, así que haz una copia de `data/` antes de actualizar. Para contribuir: nunca se edita una migración publicada; los cambios de esquema van en un archivo nuevo con el siguiente número.
@@ -359,7 +361,10 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 ## 🔒 Seguridad
 
 * **Contraseñas** con Argon2id y **sesiones** JWT (HMAC-SHA256) que expiran a las 24 h.
-* **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria.
+* **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria (128 bits), nunca se imprime ni se registra en los logs y solo se guarda en `data/initial_credentials.txt` (permisos `0600`). Borra ese archivo después de cambiarla.
+* **Política de contraseñas:** entre 12 y 128 caracteres al crear un usuario o cambiar una contraseña. Las contraseñas existentes más cortas siguen funcionando hasta que se cambien.
+* **Límite de intentos en el login:** 5 intentos fallidos por usuario y dirección, o 20 por dirección, en 15 minutos → HTTP 429 con `Retry-After`. Detrás de un *reverse proxy* todos los clientes comparten la dirección del proxy.
+* **Sin enumeración de usuarios:** un login fallido tarda lo mismo y devuelve el mismo mensaje exista o no el usuario.
 * **Clave de sesiones sin valor por defecto:** se usa `JWT_SECRET` o, si no existe, una clave aleatoria guardada en `data/jwt_secret`. Ese archivo es sensible: no lo compartas ni lo subas a Git; borrarlo cierra todas las sesiones.
 * **Consola sin tokens en la URL:** el navegador pide un ticket de un solo uso (válido 30 s y ligado a un servidor) y con él abre el WebSocket; el token de sesión nunca viaja en la URL.
 * **Contenedores aislados:** sin modo privilegiado, *capabilities* mínimas, `no-new-privileges` y límite de procesos (ver [Plantillas](#-sistema-de-plantillas-de-juegos)).
@@ -398,9 +403,9 @@ flowchart LR
 
 - [x] `JWT_SECRET` obligatoria o generada al azar y persistida con permisos `0600`; eliminar el valor por defecto.
 - [x] Autorización por rol en todos los endpoints de servidores, alineada con la documentación.
-- [ ] Límite de intentos en el login (*rate limiting*).
+- [x] Límite de intentos en el login (*rate limiting*).
 - [x] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
-- [ ] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
+- [x] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
 - [x] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
 - [ ] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
 - [ ] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.

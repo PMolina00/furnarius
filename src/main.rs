@@ -15,7 +15,11 @@ use tracing::{error, info};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 use crate::arch::HostArch;
-use crate::auth::ensure_admin_user;
+use crate::auth::bootstrap::{
+    ensure_admin_user, reset_admin_password, reset_banner, warn_if_initial_credentials_left,
+    INITIAL_CREDENTIALS_FILE,
+};
+use crate::auth::rate_limit::LoginLimiter;
 use crate::auth::secret::{jwt_secret_from_env, load_or_create_jwt_keys, DEFAULT_SECRET_FILE};
 use crate::auth::ticket::ConsoleTickets;
 use crate::db::init_db;
@@ -70,7 +74,17 @@ async fn main() -> Result<(), AppError> {
     let db_pool = init_db(&db_path).await?;
 
     // 4. Ensure Default Administrator Account exists
-    ensure_admin_user(&db_pool).await?;
+    ensure_admin_user(
+        &db_pool,
+        std::env::var("ADMIN_PASSWORD").ok(),
+        Path::new(INITIAL_CREDENTIALS_FILE),
+    )
+    .await?;
+    tokio::task::spawn_blocking(|| {
+        warn_if_initial_credentials_left(Path::new(INITIAL_CREDENTIALS_FILE))
+    })
+    .await
+    .map_err(|e| AppError::Internal(format!("Spawn blocking error: {e}")))?;
 
     // 5. Initialize Game Templates Engine
     let templates_dir = std::env::var("TEMPLATES_DIR").unwrap_or_else(|_| "templates".to_string());
@@ -109,6 +123,7 @@ async fn main() -> Result<(), AppError> {
         templates: template_manager,
         jwt_keys,
         console_tickets: ConsoleTickets::default(),
+        login_limiter: LoginLimiter::default(),
     });
 
     // 8. Configure Axum Router
@@ -124,9 +139,13 @@ async fn main() -> Result<(), AppError> {
     let listener = tokio::net::TcpListener::bind(addr).await?;
     info!("Hornero web & API server listening on http://{}", addr);
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // Connection info gives the login limiter the client address.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     let _ = std::fs::remove_file("data/hornero.pid");
     info!("Hornero shut down cleanly.");
@@ -137,8 +156,8 @@ async fn main() -> Result<(), AppError> {
 /// Returns Ok(true) if the command was handled and the calling process should exit.
 async fn handle_cli_args() -> Result<bool, AppError> {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() > 1 {
-        match args[1].as_str() {
+    if let Some(command) = args.get(1) {
+        match command.as_str() {
             "--daemon" | "-d" | "start" => {
                 spawn_daemon_process()?;
                 return Ok(true);
@@ -152,13 +171,13 @@ async fn handle_cli_args() -> Result<bool, AppError> {
                 return Ok(true);
             }
             "reset-password" => {
-                let new_pass = if args.len() > 2 {
-                    args[2].clone()
-                } else {
-                    let rand_suffix = &uuid::Uuid::new_v4().simple().to_string()[..12];
-                    format!("gs-{rand_suffix}")
-                };
-                reset_admin_password(&new_pass).await?;
+                let new_password = args.get(2).cloned();
+                let db_path = std::env::var("DATABASE_URL")
+                    .unwrap_or_else(|_| "sqlite:data/hornero.db".to_string());
+                let db_pool = init_db(&db_path).await?;
+                let credentials_path = Path::new(INITIAL_CREDENTIALS_FILE);
+                let source = reset_admin_password(&db_pool, new_password, credentials_path).await?;
+                println!("{}", reset_banner(source, credentials_path));
                 return Ok(true);
             }
             "--worker" => {
@@ -287,47 +306,6 @@ fn check_daemon_status() {
     println!("[-] Hornero no está ejecutándose en segundo plano.");
 }
 
-/// Resets or creates the admin user with a specified or generated password directly in SQLite.
-async fn reset_admin_password(new_pass: &str) -> Result<(), AppError> {
-    let db_path =
-        std::env::var("DATABASE_URL").unwrap_or_else(|_| "sqlite:data/hornero.db".to_string());
-    let db_pool = init_db(&db_path).await?;
-    let password_hash = auth::hash_password(new_pass.to_string()).await?;
-    let now = chrono::Utc::now().to_rfc3339();
-
-    let rows =
-        sqlx::query("UPDATE users SET password_hash = ?, updated_at = ? WHERE username = 'admin'")
-            .bind(&password_hash)
-            .bind(&now)
-            .execute(&db_pool)
-            .await?;
-
-    if rows.rows_affected() == 0 {
-        sqlx::query("INSERT INTO users (username, password_hash, role, created_at, updated_at) VALUES ('admin', ?, 'admin', ?, ?)")
-            .bind(&password_hash)
-            .bind(&now)
-            .bind(&now)
-            .execute(&db_pool)
-            .await?;
-    }
-
-    let _ = tokio::fs::create_dir_all("data").await;
-    let creds_file = format!(
-        "Hornero Initial Administrator Credentials\nUsername: admin\nPassword: {}\nUpdated: {}\n",
-        new_pass, now
-    );
-    let _ = tokio::fs::write("data/initial_credentials.txt", creds_file).await;
-
-    println!("\n{}", "=".repeat(72));
-    println!(" [+] Contraseña de administrador actualizada con éxito.");
-    println!(" [+] Usuario:     admin");
-    println!(" [+] Contraseña:  {}", new_pass);
-    println!(" [+] Puedes iniciar sesión inmediatamente en http://localhost:8080");
-    println!("{}\n", "=".repeat(72));
-
-    Ok(())
-}
-
 /// Displays CLI usage help.
 fn print_help() {
     println!("Hornero CLI");
@@ -336,8 +314,8 @@ fn print_help() {
     println!("  hornero --daemon                Ejecuta como demonio en segundo plano (libera la consola)");
     println!("  hornero stop                    Detiene el proceso en segundo plano");
     println!("  hornero status                  Consulta el estado del demonio");
-    println!("  hornero reset-password          Regenera la contraseña del usuario admin");
-    println!("  hornero reset-password <pw>     Establece una contraseña específica para admin");
+    println!("  hornero reset-password          Genera una contraseña nueva para admin (se guarda en data/initial_credentials.txt)");
+    println!("  hornero reset-password <pw>     Establece una contraseña específica para admin (mínimo 12 caracteres)");
 }
 
 /// Asynchronously listens for termination signals to enable clean shutdown.

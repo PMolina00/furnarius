@@ -7,7 +7,7 @@ import { PageHeader } from '../components/PageHeader';
 import { showToast } from '../feedback';
 import { errorMessage, roleLabel } from '../format';
 import { currentUser, isAdmin, logout } from '../state';
-import { passwordError } from '../validation';
+import { MIN_PASSWORD_LENGTH, passwordError } from '../validation';
 
 interface PasswordErrors {
   current?: string;
@@ -64,7 +64,7 @@ function ChangePasswordForm({ userId, requiresCurrent }: { userId: number; requi
           />
         </Field>
       )}
-      <Field htmlFor="new-password" label="Nueva contraseña" error={errors.next} hint="Mínimo 4 caracteres.">
+      <Field htmlFor="new-password" label="Nueva contraseña" error={errors.next} hint={`Mínimo ${MIN_PASSWORD_LENGTH} caracteres.`}>
         <input
           id="new-password"
           type="password"

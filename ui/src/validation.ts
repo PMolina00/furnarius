@@ -1,6 +1,10 @@
-// Mirrors the minimum the backend accepts when creating users or changing passwords.
-export const MIN_PASSWORD_LENGTH = 4;
+// Mirrors the backend policy for every password it sets (characters = Unicode code points, like the server).
+export const MIN_PASSWORD_LENGTH = 12;
+export const MAX_PASSWORD_LENGTH = 128;
 
 export function passwordError(password: string): string | null {
-  return password.length < MIN_PASSWORD_LENGTH ? `Mínimo ${MIN_PASSWORD_LENGTH} caracteres.` : null;
+  const length = [...password].length;
+  if (length < MIN_PASSWORD_LENGTH) return `Mínimo ${MIN_PASSWORD_LENGTH} caracteres.`;
+  if (length > MAX_PASSWORD_LENGTH) return `Máximo ${MAX_PASSWORD_LENGTH} caracteres.`;
+  return null;
 }

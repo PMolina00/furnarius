@@ -5,8 +5,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::Row;
 use std::sync::Arc;
-use tracing::info;
+use tracing::{info, warn};
 
+use crate::auth::password::{
+    dummy_password_hash, is_plausible_login_password, validate_new_password,
+};
+use crate::auth::rate_limit::ClientIp;
 use crate::auth::{generate_jwt, hash_password, verify_password, AuthUser, Permission, Role};
 use crate::error::AppError;
 use crate::server::AppState;
@@ -53,16 +57,42 @@ pub struct LoginResponse {
     pub user: UserInfo,
 }
 
+const INVALID_CREDENTIALS_MSG: &str = "Invalid username or password";
+
 /// Handler for POST /api/auth/login
 pub async fn login_handler(
+    ClientIp(client): ClientIp,
     State(state): State<Arc<AppState>>,
     Json(payload): Json<LoginRequest>,
 ) -> Result<Json<LoginResponse>, AppError> {
+    // Counted before any verification so that concurrent guesses cannot get past the limit.
+    let attempt = state
+        .login_limiter
+        .begin(client, &payload.username)
+        .inspect_err(|_| {
+            // The address is operational data; the submitted username is not logged.
+            let client = client.map(|ip| ip.to_string());
+            warn!(
+                client = client.as_deref().unwrap_or("unknown"),
+                "Login rate limit reached"
+            );
+        })?;
+
+    // Over-long inputs are refused without hashing (bounded Argon2 work); the attempt stays counted.
+    if !is_plausible_login_password(&payload.password) {
+        return Err(AppError::Auth(INVALID_CREDENTIALS_MSG.into()));
+    }
+
     let row = sqlx::query("SELECT id, username, password_hash, role FROM users WHERE username = ?")
         .bind(&payload.username)
         .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::Auth("Invalid username or password".into()))?;
+        .await?;
+    let Some(row) = row else {
+        // Same Argon2 work as a wrong password, so the response time does not reveal whether the user exists.
+        let dummy_hash = dummy_password_hash().await?;
+        verify_password(payload.password, dummy_hash.to_owned()).await?;
+        return Err(AppError::Auth(INVALID_CREDENTIALS_MSG.into()));
+    };
 
     let id: i64 = row.get("id");
     let username: String = row.get("username");
@@ -71,9 +101,10 @@ pub async fn login_handler(
 
     let is_valid = verify_password(payload.password, password_hash).await?;
     if !is_valid {
-        return Err(AppError::Auth("Invalid username or password".into()));
+        return Err(AppError::Auth(INVALID_CREDENTIALS_MSG.into()));
     }
 
+    state.login_limiter.succeeded(&attempt);
     let token = generate_jwt(id, &state.jwt_keys)?;
 
     Ok(Json(LoginResponse {
@@ -133,11 +164,7 @@ pub async fn create_user_handler(
         return Err(AppError::BadRequest("Username cannot be empty".into()));
     }
 
-    if payload.password.len() < 4 {
-        return Err(AppError::BadRequest(
-            "Password must be at least 4 characters long".into(),
-        ));
-    }
+    validate_new_password(&payload.password)?;
 
     let password_hash = hash_password(payload.password).await?;
     let now = Utc::now().to_rfc3339();
@@ -185,11 +212,7 @@ pub async fn change_password_handler(
     }
     let can_manage_users = user.role.allows(Permission::ManageUsers);
 
-    if payload.new_password.len() < 4 {
-        return Err(AppError::BadRequest(
-            "New password must be at least 4 characters long".into(),
-        ));
-    }
+    validate_new_password(&payload.new_password)?;
 
     // Users who cannot manage accounts must prove they know their current password before changing it
     if is_self && !can_manage_users {

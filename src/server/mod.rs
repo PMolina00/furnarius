@@ -12,6 +12,7 @@ use crate::auth::handlers::{
     change_password_handler, create_user_handler, delete_user_handler, list_users_handler,
     login_handler, me_handler,
 };
+use crate::auth::rate_limit::LoginLimiter;
 use crate::auth::ticket::ConsoleTickets;
 use crate::auth::{AuthUser, JwtKeys, Permission};
 use crate::db::DbPool;
@@ -42,6 +43,8 @@ pub struct AppState {
     pub jwt_keys: JwtKeys,
     /// Unredeemed console WebSocket tickets.
     pub console_tickets: ConsoleTickets,
+    /// Failed-login counters per client address and account.
+    pub login_limiter: LoginLimiter,
 }
 
 /// Builds the Axum router with API endpoints and embedded SPA fallback.
@@ -175,6 +178,8 @@ async fn static_file_or_spa_handler(uri: axum::http::Uri) -> Response {
 mod authz_tests;
 #[cfg(test)]
 mod console_ticket_tests;
+#[cfg(test)]
+mod login_tests;
 #[cfg(test)]
 mod port_tests;
 #[cfg(test)]
