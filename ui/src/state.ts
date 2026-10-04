@@ -1,5 +1,6 @@
 import { computed, signal } from '@preact/signals';
-import { api, getStoredToken, setStoredToken } from './api';
+import { api, getStoredToken, onSessionExpired, setStoredToken } from './api';
+import { showToast } from './feedback';
 import type { ServerAction } from './serverStatus';
 import type {
   GameServer,
@@ -84,8 +85,18 @@ export function logout(): void {
   healthInfo.value = null;
   templates.value = [];
   consoleActiveServer.value = null;
+  resourcesActiveServer.value = null;
   deployRequest.value = null;
 }
+
+function expireSession(): void {
+  // Parallel requests can all answer 401; only the first one still sees a session to end.
+  if (!authToken.value) return;
+  logout();
+  showToast('error', 'Sesión expirada', 'Inicia sesión de nuevo.');
+}
+
+onSessionExpired(expireSession);
 
 export async function refreshServers(): Promise<void> {
   if (!authToken.value) return;

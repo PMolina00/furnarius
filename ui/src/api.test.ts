@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, api } from './api';
+import { ApiError, api, onSessionExpired } from './api';
 
 const TOKEN_KEY = 'hornero_auth_token';
 
@@ -49,5 +49,51 @@ describe('api.createConsoleTicket', () => {
     expect(failure).toBeInstanceOf(ApiError);
     expect(failure).toBeInstanceOf(Error);
     expect(failure).toMatchObject({ status: 404, message: "Server 'x' not found" });
+  });
+});
+
+describe('session expiry', () => {
+  afterEach(() => {
+    onSessionExpired(null);
+    vi.unstubAllGlobals();
+  });
+
+  it('T11 a 401 on an authenticated request clears the token, notifies once and rejects with ApiError', async () => {
+    const storage = memoryStorage({ [TOKEN_KEY]: 'old-jwt' });
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(401, { error: 'Unauthorized' })));
+    const handler = vi.fn();
+    onSessionExpired(handler);
+
+    const failure: unknown = await api.getServers().catch((error: unknown) => error);
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(storage.getItem(TOKEN_KEY)).toBeNull();
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({ status: 401 });
+  });
+
+  it('T12 a 401 without a token (failed login) does not notify', async () => {
+    vi.stubGlobal('localStorage', memoryStorage({}));
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(401, { error: 'Invalid credentials' })));
+    const handler = vi.fn();
+    onSessionExpired(handler);
+
+    await expect(api.login({ username: 'a', password: 'b' })).rejects.toBeInstanceOf(ApiError);
+
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('T13 a 403 keeps the token and does not notify', async () => {
+    const storage = memoryStorage({ [TOKEN_KEY]: 'jwt' });
+    vi.stubGlobal('localStorage', storage);
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(403, { error: 'Forbidden' })));
+    const handler = vi.fn();
+    onSessionExpired(handler);
+
+    await expect(api.getServers()).rejects.toMatchObject({ status: 403 });
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(storage.getItem(TOKEN_KEY)).toBe('jwt');
   });
 });

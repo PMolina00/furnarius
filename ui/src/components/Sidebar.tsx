@@ -1,5 +1,5 @@
 import { roleLabel } from '../format';
-import { currentPath, matchRoute, ROUTE_PATHS, type RouteName } from '../router';
+import { currentPath, matchRoute, navSection, ROUTE_PATHS, type RouteName } from '../router';
 import { currentUser, healthInfo, isAdmin, logout, servers, systemInfo, templates } from '../state';
 import { StatusBadge } from './Badges';
 import { IconButton } from './Button';
@@ -24,7 +24,7 @@ function getNavItems(): NavItem[] {
 }
 
 function getActiveRoute(): string {
-  return matchRoute(currentPath.value).name;
+  return navSection(matchRoute(currentPath.value));
 }
 
 function Brand() {

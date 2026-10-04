@@ -1,4 +1,5 @@
 import { cpuPriorityLabel, emulationLabel, formatMemory, serverHostPorts } from '../format';
+import { serverDetailPath } from '../router';
 import { runServerAction } from '../serverActions';
 import type { ServerStatusView } from '../serverStatus';
 import { consoleActiveServer, isAdmin, resourcesActiveServer } from '../state';
@@ -6,6 +7,7 @@ import type { GameServer, GameTemplate } from '../types';
 import { StatusBadge, Tag } from './Badges';
 import { IconButton } from './Button';
 import { Monogram } from './Monogram';
+import { NavLink } from './NavLink';
 
 export interface ServerRowData {
   server: GameServer;
@@ -57,7 +59,12 @@ function ServerRow({ server, status, template }: ServerRowData) {
       <div className="flex min-w-0 items-center gap-3">
         <Monogram name={template?.name ?? server.template_id} />
         <div className="min-w-0 leading-snug">
-          <p className="truncate text-[13.5px] font-semibold text-fg">{server.name}</p>
+          <NavLink
+            to={serverDetailPath(server.uuid)}
+            className="block truncate rounded-sm text-[13.5px] font-semibold text-fg hover:text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            {server.name}
+          </NavLink>
           <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted">
             <span className="truncate">{template?.name ?? server.template_id}</span>
             {server.is_emulated ? <Tag tone="warn">{emulationLabel(server.emulation_layer)}</Tag> : <Tag>Nativo</Tag>}

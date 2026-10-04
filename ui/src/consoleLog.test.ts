@@ -4,6 +4,7 @@ import {
   CONSOLE_STALE_AFTER_MS,
   classifyLogLine,
   closedConsoleMessage,
+  connectionBadge,
   consoleCommandError,
   consoleSocketUrl,
   inputErrorMessage,
@@ -156,5 +157,15 @@ describe('shouldAutoReconnect', () => {
   it('keeps the client constants in step with the server heartbeat', () => {
     expect(CLOSE_OUTPUT_ENDED).toBe(4001);
     expect(CONSOLE_STALE_AFTER_MS).toBe(3 * 15_000);
+  });
+});
+
+describe('connectionBadge', () => {
+  it('T10 keeps the labels and tones of every connection state', () => {
+    expect(connectionBadge('connected', 0)).toEqual({ tone: 'ok', label: 'Conectado' });
+    expect(connectionBadge('connecting', 0)).toEqual({ tone: 'info', label: 'Conectando…' });
+    expect(connectionBadge('reconnecting', 3)).toEqual({ tone: 'info', label: 'Reconectando · intento 3' });
+    expect(connectionBadge('ended', 0)).toEqual({ tone: 'idle', label: 'Salida finalizada' });
+    expect(connectionBadge('disconnected', 0)).toEqual({ tone: 'err', label: 'Desconectado' });
   });
 });

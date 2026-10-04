@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exitedStatusView, matchesStatusFilter, resolveServerStatus } from './serverStatus';
+import { exitCodeLabel, exitedStatusView, matchesStatusFilter, resolveServerStatus } from './serverStatus';
 
 describe('resolveServerStatus', () => {
   it('reports running containers as online', () => {
@@ -74,5 +74,18 @@ describe('matchesStatusFilter', () => {
     expect(matchesStatusFilter(stopped, 'stopped')).toBe(true);
     expect(matchesStatusFilter(broken, 'attention')).toBe(true);
     expect(matchesStatusFilter(online, 'attention')).toBe(false);
+  });
+});
+
+describe('exitCodeLabel', () => {
+  it('T8 shows running, unknown and clean exits', () => {
+    expect(exitCodeLabel({ running: true, exit_code: null })).toBe('En ejecución');
+    expect(exitCodeLabel({ running: false, exit_code: null })).toBe('—');
+    expect(exitCodeLabel({ running: false, exit_code: 0 })).toBe('0 · salida normal');
+  });
+
+  it('T9 tells a stop signal from an error', () => {
+    expect(exitCodeLabel({ running: false, exit_code: 137 })).toBe('137 · detenido por señal');
+    expect(exitCodeLabel({ running: false, exit_code: 1 })).toBe('1 · error');
   });
 });

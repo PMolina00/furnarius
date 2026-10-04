@@ -1,3 +1,5 @@
+import type { StatusTone } from './serverStatus';
+
 export type LogLineKind = 'system' | 'command' | 'error' | 'warn' | 'plain';
 
 const ERROR_PATTERN = /\b(ERROR|SEVERE|FATAL)\b|Exception/;
@@ -99,4 +101,21 @@ export function closedConsoleMessage(closeCode: number): string {
   return closeCode === CLOSE_PERMISSION_REVOKED
     ? '[Sistema] Ya no tienes permiso para usar la consola.'
     : '[Sistema] El servidor dejó de emitir salida (detenido o eliminado).';
+}
+
+export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'ended';
+
+export function connectionBadge(state: ConnectionState, attempt: number): { tone: StatusTone; label: string } {
+  switch (state) {
+    case 'connected':
+      return { tone: 'ok', label: 'Conectado' };
+    case 'connecting':
+      return { tone: 'info', label: 'Conectando…' };
+    case 'reconnecting':
+      return { tone: 'info', label: `Reconectando · intento ${attempt}` };
+    case 'disconnected':
+      return { tone: 'err', label: 'Desconectado' };
+    case 'ended':
+      return { tone: 'idle', label: 'Salida finalizada' };
+  }
 }

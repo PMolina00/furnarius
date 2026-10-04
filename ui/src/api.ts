@@ -36,6 +36,13 @@ export class ApiError extends Error {
   }
 }
 
+let sessionExpiredHandler: (() => void) | null = null;
+
+/** Registers the single reaction to an expired session; `api` cannot import the state module (it imports `api`). */
+export function onSessionExpired(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
@@ -52,6 +59,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   if (response.status === 401) {
     setStoredToken(null);
+    // A 401 without a token is a failed login, not an expired session.
+    if (token) sessionExpiredHandler?.();
   }
 
   if (!response.ok) {

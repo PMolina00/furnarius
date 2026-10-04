@@ -72,3 +72,13 @@ export function matchesStatusFilter(status: ServerStatusView, filter: StatusFilt
       return status.tone === 'err' || status.tone === 'warn';
   }
 }
+
+/** Last exit code as text for the detail page; the meaning is spelled out so it is not conveyed by colour. */
+export function exitCodeLabel(server: Pick<GameServer, 'running' | 'exit_code'>): string {
+  if (server.running) return 'En ejecución';
+  const code = server.exit_code;
+  if (code === null || code === undefined) return '—';
+  if (code === 0) return '0 · salida normal';
+  if (STOP_SIGNAL_EXIT_CODES.has(code)) return `${code} · detenido por señal`;
+  return `${code} · error`;
+}
