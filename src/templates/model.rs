@@ -27,6 +27,19 @@ pub struct GameTemplate {
     pub security: TemplateSecurity,
 }
 
+impl GameTemplate {
+    /// Single entry point for parsing template YAML so production and tests behave the same.
+    /// `strict_booleans` keeps YAML 1.2 semantics (`yes`/`on` are strings, so a boolean field rejects them
+    /// instead of silently accepting YAML 1.1 spellings); `with_snippet: false` keeps the error on one line
+    /// without echoing template text into logs and API responses.
+    pub fn from_yaml(content: &str) -> Result<Self, serde_saphyr::Error> {
+        serde_saphyr::from_str_with_options(
+            content,
+            serde_saphyr::options! { strict_booleans: true, with_snippet: false },
+        )
+    }
+}
+
 fn default_arch() -> String {
     "x86_64".to_string()
 }
@@ -225,17 +238,17 @@ mod tests {
     const MINIMAL_TEMPLATE: &str = "id: test-game\nname: Test Game\ndescription: Template schema tests\nimages:\n  amd64: example/test-game:1.0\n";
 
     /// A minimal template followed by the given YAML sections.
-    fn parse_with(extra_yaml: &str) -> Result<GameTemplate, serde_yaml::Error> {
-        serde_yaml::from_str(&format!("{MINIMAL_TEMPLATE}{extra_yaml}"))
+    fn parse_with(extra_yaml: &str) -> Result<GameTemplate, serde_saphyr::Error> {
+        GameTemplate::from_yaml(&format!("{MINIMAL_TEMPLATE}{extra_yaml}"))
     }
 
-    fn with_pids_limit(value: &str) -> Result<GameTemplate, serde_yaml::Error> {
+    fn with_pids_limit(value: &str) -> Result<GameTemplate, serde_saphyr::Error> {
         parse_with(&format!(
             "resources:\n  default_memory_mb: 2048\n  pids_limit: {value}\n"
         ))
     }
 
-    fn with_capabilities(list: &str) -> Result<GameTemplate, serde_yaml::Error> {
+    fn with_capabilities(list: &str) -> Result<GameTemplate, serde_saphyr::Error> {
         parse_with(&format!("security:\n  extra_capabilities: {list}\n"))
     }
 
@@ -333,21 +346,21 @@ mod tests {
 
     #[test]
     fn shipped_templates_declare_their_pid_limits_and_no_extra_capabilities() {
-        let minecraft: GameTemplate =
-            serde_yaml::from_str(include_str!("../../templates/minecraft-paper.yaml")).unwrap();
+        let minecraft =
+            GameTemplate::from_yaml(include_str!("../../templates/minecraft-paper.yaml")).unwrap();
         assert_eq!(minecraft.resources.pids_limit.get(), 2048);
         assert!(minecraft.security.extra_capabilities.is_empty());
 
-        let valheim: GameTemplate =
-            serde_yaml::from_str(include_str!("../../templates/valheim.yaml")).unwrap();
+        let valheim =
+            GameTemplate::from_yaml(include_str!("../../templates/valheim.yaml")).unwrap();
         assert_eq!(valheim.resources.pids_limit.get(), 1024);
         assert!(valheim.security.extra_capabilities.is_empty());
     }
 
     #[test]
     fn shipped_minecraft_template_pins_the_game_version() {
-        let minecraft: GameTemplate =
-            serde_yaml::from_str(include_str!("../../templates/minecraft-paper.yaml")).unwrap();
+        let minecraft =
+            GameTemplate::from_yaml(include_str!("../../templates/minecraft-paper.yaml")).unwrap();
         let version = minecraft
             .environment
             .get("VERSION")
@@ -358,5 +371,159 @@ mod tests {
             !pinned.eq_ignore_ascii_case("LATEST"),
             "VERSION default must pin a release, not {pinned}"
         );
+    }
+
+    const MINECRAFT_YAML: &str = include_str!("../../templates/minecraft-paper.yaml");
+    const VALHEIM_YAML: &str = include_str!("../../templates/valheim.yaml");
+
+    #[test]
+    fn minecraft_template_parses_to_its_documented_values() {
+        let t = GameTemplate::from_yaml(MINECRAFT_YAML).unwrap();
+        assert_eq!(t.id, "minecraft-paper");
+        assert_eq!(t.name, "Minecraft (PaperMC)");
+        assert_eq!(t.category.as_deref(), Some("Survival"));
+        assert_eq!(t.architecture_native, "universal");
+        assert_eq!(t.images.amd64, "itzg/minecraft-server:java25");
+        assert_eq!(
+            t.images.arm64.as_deref(),
+            Some("itzg/minecraft-server:java25")
+        );
+        let emulation = t.emulation.unwrap();
+        assert_eq!(emulation.layer, "none");
+        assert!(emulation.tso_enabled);
+        assert!(!emulation.required_on_arm64);
+        assert_eq!(t.ports.len(), 1);
+        assert_eq!(t.ports[0].port, 25565);
+        assert_eq!(t.ports[0].protocol, "tcp");
+        assert_eq!(t.environment["EULA"].default, "TRUE");
+        assert!(t.environment["EULA"].required);
+        assert_eq!(t.environment["VERSION"].default, "26.2");
+        assert!(!t.environment["VERSION"].required);
+        assert_eq!(t.environment["MEMORY"].default, "2G");
+        assert_eq!(t.resources.default_memory_mb, 2048);
+        assert_eq!(t.resources.min_memory_mb, 1024);
+        assert_eq!(t.resources.cpu_shares, 1024);
+        assert_eq!(t.resources.pids_limit.get(), 2048);
+        assert_eq!(
+            t.log_parser.unwrap().ready_pattern.as_deref(),
+            Some("Done \\([0-9.]+s\\)! For help, type \"help\"")
+        );
+        assert!(t.install.is_none());
+    }
+
+    #[test]
+    fn valheim_template_parses_to_its_documented_values() {
+        let t = GameTemplate::from_yaml(VALHEIM_YAML).unwrap();
+        assert_eq!(t.architecture_native, "x86_64");
+        let emulation = t.emulation.unwrap();
+        assert!(emulation.required_on_arm64);
+        assert_eq!(emulation.layer, "fex-emu");
+        assert!(!emulation.tso_enabled);
+        assert_eq!(
+            emulation.rootfs_path.as_deref(),
+            Some("/var/lib/hornero/rootfs/ubuntu-x86_64")
+        );
+        let ports: Vec<_> = t
+            .ports
+            .iter()
+            .map(|p| (p.port, p.protocol.as_str()))
+            .collect();
+        assert_eq!(ports, [(2456, "udp"), (2457, "udp")]);
+        assert_eq!(t.environment.len(), 3);
+        assert!(t.environment.values().all(|v| v.required));
+        let install = t.install.unwrap();
+        assert_eq!(install.tool.as_deref(), Some("steamcmd"));
+        assert_eq!(install.app_id, Some(896660));
+        assert_eq!(install.commands, ["app_update 896660 validate"]);
+        assert_eq!(t.resources.default_memory_mb, 4096);
+        assert_eq!(t.resources.min_memory_mb, 2048);
+        assert_eq!(t.resources.cpu_shares, 2048);
+        assert_eq!(t.resources.pids_limit.get(), 1024);
+    }
+
+    #[test]
+    fn malformed_yaml_fails_with_a_located_single_line_error() {
+        let err = GameTemplate::from_yaml("id: [unclosed").unwrap_err();
+        assert!(err.location().is_some());
+        assert!(!err.to_string().contains('\n'), "{err}");
+    }
+
+    #[test]
+    fn yaml_1_1_boolean_spelling_is_rejected() {
+        let env = "environment:
+  X:
+    default: a
+    description: b
+    required: yes
+";
+        assert!(parse_with(env).is_err());
+        let ok = env.replace("yes", "true");
+        assert!(parse_with(&ok).is_ok());
+    }
+
+    #[test]
+    fn duplicate_top_level_key_is_rejected() {
+        assert!(parse_with(
+            "id: other
+"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn empty_and_blank_input_are_rejected() {
+        assert!(GameTemplate::from_yaml("").is_err());
+        assert!(GameTemplate::from_yaml(
+            "  
+
+"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn multiple_documents_are_rejected() {
+        let two = format!(
+            "{MINIMAL_TEMPLATE}---
+{MINIMAL_TEMPLATE}"
+        );
+        assert!(GameTemplate::from_yaml(&two).is_err());
+    }
+
+    #[test]
+    fn unquoted_scalars_load_into_string_fields_verbatim() {
+        for (raw, expected) in [("5", "5"), ("26.2", "26.2")] {
+            let t = parse_with(&format!(
+                "environment:
+  X:
+    default: {raw}
+    description: d
+"
+            ))
+            .unwrap();
+            assert_eq!(t.environment["X"].default, expected);
+        }
+    }
+
+    #[test]
+    fn missing_required_field_is_named_in_the_error() {
+        let err = GameTemplate::from_yaml(
+            "id: a
+name: b
+description: c
+",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("images"), "{err}");
+    }
+
+    #[test]
+    fn unknown_top_level_keys_are_ignored() {
+        assert!(parse_with(
+            "future_field: 1
+"
+        )
+        .is_ok());
     }
 }

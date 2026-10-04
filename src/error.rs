@@ -42,7 +42,7 @@ pub enum AppError {
     GatewayTimeout(String),
 
     #[error("Template parsing error: {0}")]
-    Template(#[from] serde_yaml::Error),
+    Template(#[from] serde_saphyr::Error),
 
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -320,5 +320,14 @@ mod tests {
             let (_, body) = status_and_body(error).await;
             assert_eq!(error_text(&body), "keep me");
         }
+    }
+
+    #[tokio::test]
+    async fn template_parse_error_is_a_400_with_a_prefixed_message() {
+        let parse_error =
+            crate::templates::model::GameTemplate::from_yaml("id: [unclosed").unwrap_err();
+        let (status, body) = status_and_body(AppError::from(parse_error)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(body.to_string().contains("Template Parse Error:"), "{body}");
     }
 }

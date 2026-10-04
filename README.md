@@ -419,7 +419,7 @@ flowchart LR
 - [x] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
 - [x] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
 - [x] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
-- [ ] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.
+- [x] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.
 - [ ] CI, Dependabot y auditoría de dependencias en verde.
 - [ ] Nombre definitivo del proyecto.
 

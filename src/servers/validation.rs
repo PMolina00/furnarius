@@ -246,7 +246,7 @@ resources:
 "#;
 
     fn base_template() -> GameTemplate {
-        serde_yaml::from_str(BASE_TEMPLATE_YAML).unwrap()
+        GameTemplate::from_yaml(BASE_TEMPLATE_YAML).unwrap()
     }
 
     fn env_var(default: &str, required: bool) -> EnvVariable {

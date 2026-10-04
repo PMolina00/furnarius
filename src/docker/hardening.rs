@@ -276,9 +276,9 @@ mod tests {
     #[test]
     fn shipped_templates_harden_with_their_own_limits() {
         let minecraft: GameTemplate =
-            serde_yaml::from_str(include_str!("../../templates/minecraft-paper.yaml")).unwrap();
+            GameTemplate::from_yaml(include_str!("../../templates/minecraft-paper.yaml")).unwrap();
         let valheim: GameTemplate =
-            serde_yaml::from_str(include_str!("../../templates/valheim.yaml")).unwrap();
+            GameTemplate::from_yaml(include_str!("../../templates/valheim.yaml")).unwrap();
 
         let minecraft_hardening = ContainerHardening::for_template(&minecraft);
         assert_eq!(minecraft_hardening.pids_limit.get(), 2048);

@@ -198,7 +198,7 @@ mod tests {
                 "\n  - port: {port}\n    protocol: \"{protocol}\"\n    description: test port"
             ));
         }
-        serde_yaml::from_str(&yaml).unwrap()
+        GameTemplate::from_yaml(&yaml).unwrap()
     }
 
     fn pp(host_port: u16, container_port: u16, protocol: PortProtocol) -> PublishedPort {
