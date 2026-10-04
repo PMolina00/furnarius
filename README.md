@@ -20,6 +20,7 @@
 - [Características Principales](#-características-principales)
 - [Arquitectura del Proyecto](#️-arquitectura-del-proyecto)
 - [Requisitos Previos](#-requisitos-previos)
+- [Instalación en Linux (una línea)](#-instalación-en-linux-una-línea)
 - [Guía Rápida de Uso](#-guía-rápida-de-uso)
 - [Configuración](#️-configuración)
 - [Compilación desde el Código Fuente](#️-compilación-desde-el-código-fuente)
@@ -111,6 +112,32 @@ hornero/
    * **Rust 1.80+** con `cargo`.
    * **Node.js 20+** y **npm**.
    * **PowerShell 7+ (`pwsh`)** para la suite E2E.
+
+---
+
+## 📥 Instalación en Linux (una línea)
+
+En Ubuntu o Debian con systemd, en `x86_64` o `aarch64` (por ejemplo, Oracle Cloud Ampere):
+
+```bash
+curl -fsSL https://github.com/PMolina00/hornero/releases/latest/download/install.sh | sudo sh
+# Una versión concreta o una pre-release:
+curl -fsSL https://github.com/PMolina00/hornero/releases/download/v0.2.0-rc.1/install.sh | sudo HORNERO_VERSION=v0.2.0-rc.1 sh
+```
+
+El instalador:
+
+1. Instala Docker Engine desde el repositorio apt oficial de Docker, si no está instalado.
+2. Crea el usuario de sistema `hornero` y lo agrega al grupo `docker`. **Ese grupo equivale a acceso root al host.**
+3. Descarga el binario estático de tu arquitectura y verifica su SHA-256 contra `SHA256SUMS`.
+4. Copia las plantillas a `/usr/share/hornero/templates`. La configuración queda en `/etc/hornero/hornero.env` (permisos `0640`) y los datos en `/var/lib/hornero`.
+5. Instala y arranca el servicio `hornero` de systemd, con endurecimiento: `NoNewPrivileges`, `ProtectSystem=strict`, etc.
+
+Para actualizar, vuelve a ejecutarlo: reemplaza el binario y las plantillas y conserva la configuración y los datos. La contraseña inicial queda en `/var/lib/hornero/data/initial_credentials.txt`. Los logs se ven con `journalctl -u hornero -f`.
+
+Abre el puerto del panel (8080/tcp por defecto) y los de cada juego en el firewall. En Oracle Cloud hace falta abrirlos en dos lugares: en la *security list* de la VCN y en las reglas `iptables` de la propia imagen de Ubuntu.
+
+> En ARM64, por ahora solo funcionan las plantillas con imagen `arm64`, como Minecraft. Los juegos solo x86_64 (Valheim) necesitan FEX-Emu, que está en desarrollo.
 
 ---
 
