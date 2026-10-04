@@ -72,3 +72,27 @@ pub struct GameServerDetailed {
     pub is_emulated: bool,
     pub emulation_layer: Option<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::extract::Query;
+    use axum::http::Uri;
+
+    fn delete_data_of(uri: &str) -> bool {
+        let uri: Uri = uri.parse().unwrap();
+        Query::<DeleteServerQuery>::try_from_uri(&uri)
+            .unwrap()
+            .0
+            .delete_data
+    }
+
+    // Safety default: a delete without the opt-in must never remove the world data.
+    #[test]
+    fn world_data_is_kept_unless_the_query_asks_to_delete_it() {
+        assert!(!delete_data_of("/api/servers/s-1"));
+        assert!(!delete_data_of("/api/servers/s-1?"));
+        assert!(!delete_data_of("/api/servers/s-1?delete_data=false"));
+        assert!(delete_data_of("/api/servers/s-1?delete_data=true"));
+    }
+}

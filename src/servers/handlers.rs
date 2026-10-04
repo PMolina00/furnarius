@@ -113,19 +113,34 @@ pub async fn create_server_handler(
         ports: port_plan.bindings,
         memory_mb: validated.memory_mb,
         cpu_shares: validated.cpu_shares,
-        // The stored row above keeps the real values; only the response is masked.
-        environment: mask_secret_environment(env_json, Some(template)),
+        environment: env_json,
         created_at: now.clone(),
         updated_at: now,
     };
 
-    Ok(Json(GameServerDetailed {
+    Ok(Json(created_server_response(
+        server,
+        template,
+        resolved.is_emulated,
+        resolved.emulation_layer,
+    )))
+}
+
+/// Response of a deployment. The stored row keeps the real environment values; only this response is masked.
+fn created_server_response(
+    mut server: GameServer,
+    template: &GameTemplate,
+    is_emulated: bool,
+    emulation_layer: Option<String>,
+) -> GameServerDetailed {
+    server.environment = mask_secret_environment(server.environment, Some(template));
+    GameServerDetailed {
         server,
         docker_status: Some("created".to_string()),
         running: false,
-        is_emulated: resolved.is_emulated,
-        emulation_layer: resolved.emulation_layer,
-    }))
+        is_emulated,
+        emulation_layer,
+    }
 }
 
 /// Handler for GET /api/servers - List all servers with live operational status
@@ -406,6 +421,47 @@ pub(crate) fn container_name_for(uuid: &Uuid) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn unmasked_server(environment: Value) -> GameServer {
+        GameServer {
+            id: 1,
+            uuid: "u-1".into(),
+            name: "n".into(),
+            template_id: "valheim".into(),
+            container_id: Some("c-1".into()),
+            status: ServerStatus::Created.as_str().to_string(),
+            exit_code: None,
+            port: 2456,
+            ports: Vec::new(),
+            memory_mb: 4096,
+            cpu_shares: 1024,
+            environment,
+            created_at: "t".into(),
+            updated_at: "t".into(),
+        }
+    }
+
+    fn valheim() -> GameTemplate {
+        GameTemplate::from_yaml(include_str!("../../templates/valheim.yaml")).unwrap()
+    }
+
+    // Regression: the deploy response used to echo the password the user just typed.
+    #[test]
+    fn deploy_response_hides_secret_and_undeclared_environment_values() {
+        let server = unmasked_server(json!({
+            "SERVER_NAME": "x", "SERVER_PASS": "hunter22", "LEGACY_TOKEN": "abc"
+        }));
+
+        let response = created_server_response(server, &valheim(), false, None);
+
+        assert_eq!(
+            response.server.environment,
+            json!({"SERVER_NAME": "x", "SERVER_PASS": null, "LEGACY_TOKEN": null})
+        );
+        assert_eq!(response.docker_status.as_deref(), Some("created"));
+        assert!(!response.running);
+    }
 
     // Regression: the name used to be built by slicing the uuid string.
     #[test]
