@@ -6,7 +6,12 @@
 //!   with every ping because browser JavaScript cannot see ping frames and needs a way to detect a dead server.
 //! - Close code `4001` ("Container output ended") means Docker ended the log stream, so the client must not
 //!   reconnect on its own; `1011` ("Log stream failed") means a transient error and the client may retry.
-//! - Client frames are ignored (stdin forwarding does not exist yet); any of them proves the client is alive.
+//! - Close code `4003` ("Console permission revoked") means the user lost the console permission; the client must
+//!   not reconnect.
+//! - Each client text or binary frame is one command line for the container's stdin (see `ws::input`). A command
+//!   that is not delivered is answered with a text frame `{"type":"input_error","code":"<code>"}` where the code is
+//!   `too_long`, `invalid_characters`, `not_enabled` or `unavailable`; the session stays open. Any client frame
+//!   proves the client is alive.
 
 use axum::extract::ws::{CloseFrame, Message};
 use bollard::container::LogOutput;
@@ -16,12 +21,16 @@ use std::time::Duration;
 use tokio::time::{interval, MissedTickBehavior};
 use tracing::{debug, warn};
 
+use crate::ws::input::{parse_console_input, ConsoleInput, InputFailure};
+
 /// How often the server pings the client and sends a heartbeat control frame.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 /// Consecutive pings without any frame from the client before the connection is considered dead.
 pub const MAX_MISSED_HEARTBEATS: u32 = 2;
 /// Close code sent when Docker ends the log stream (application-defined range 4000-4999).
 pub const CLOSE_OUTPUT_ENDED: u16 = 4001;
+/// Close code sent when the user no longer holds the console permission.
+pub const CLOSE_PERMISSION_REVOKED: u16 = 4003;
 const CLOSE_LOG_STREAM_FAILED: u16 = 1011;
 /// Text control frame sent with every ping so the browser can detect a dead server.
 pub const HEARTBEAT_FRAME: &str = r#"{"type":"heartbeat"}"#;
@@ -67,6 +76,7 @@ impl Heartbeat {
 pub enum SessionEnd {
     ClientClosed,
     ClientError,
+    Forbidden,
     HeartbeatTimeout,
     OutputEnded,
     OutputFailed,
@@ -91,12 +101,27 @@ where
     }
 }
 
-/// Drives one console session: forwards log chunks as binary frames, pings on every tick, and ends on client
-/// close, heartbeat timeout, end or failure of the log stream, or a failed send.
-pub async fn run_console_session<S, R, E, L>(
+/// The bytes of a frame that carries a command; pings, pongs and close frames carry none.
+fn command_frame(message: &Message) -> Option<&[u8]> {
+    match message {
+        Message::Text(text) => Some(text.as_bytes()),
+        Message::Binary(bytes) => Some(bytes.as_ref()),
+        _ => None,
+    }
+}
+
+fn input_error_frame(code: &str) -> Message {
+    Message::Text(format!(r#"{{"type":"input_error","code":"{code}"}}"#).into())
+}
+
+/// Drives one console session: forwards log chunks as binary frames, forwards client commands to `input`, pings
+/// on every tick, and ends on client close, heartbeat timeout, end or failure of the log stream, a revoked
+/// permission, or a failed send.
+pub async fn run_console_session<S, R, E, L, I>(
     sender: &mut S,
     receiver: &mut R,
     logs: &mut L,
+    input: &mut I,
     heartbeat_interval: Duration,
     max_missed: u32,
 ) -> SessionEnd
@@ -106,6 +131,7 @@ where
     R: Stream<Item = Result<Message, E>> + Unpin,
     E: Display,
     L: Stream<Item = Result<LogOutput, bollard::errors::Error>> + Unpin,
+    I: ConsoleInput,
 {
     let mut heartbeat = Heartbeat::new(max_missed);
     let mut ticker = interval(heartbeat_interval);
@@ -138,8 +164,28 @@ where
 
             client_item = receiver.next() => match client_item {
                 Some(Ok(Message::Close(_))) | None => return SessionEnd::ClientClosed,
-                // Contents are deliberately not logged: console input can carry secrets.
-                Some(Ok(_)) => heartbeat.on_client_activity(),
+                Some(Ok(message)) => {
+                    heartbeat.on_client_activity();
+                    let Some(frame) = command_frame(&message) else { continue };
+                    // Contents are deliberately not logged: console input can carry secrets.
+                    let refusal = match parse_console_input(frame) {
+                        Err(rejection) => Some(rejection.code()),
+                        Ok(line) => match input.send_line(&line).await {
+                            Ok(()) => None,
+                            Err(InputFailure::Forbidden) => {
+                                send_close(sender, CLOSE_PERMISSION_REVOKED, "Console permission revoked").await;
+                                return SessionEnd::Forbidden;
+                            }
+                            Err(failure) => failure.code(),
+                        },
+                    };
+                    if let Some(code) = refusal {
+                        if let Err(err) = sender.send(input_error_frame(code)).await {
+                            warn!(error = %err, "Could not deliver a console input error");
+                            return SessionEnd::SendFailed;
+                        }
+                    }
+                }
                 Some(Err(err)) => {
                     debug!(error = %err, "Console client connection error");
                     return SessionEnd::ClientError;
@@ -168,7 +214,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ws::input::MAX_CONSOLE_COMMAND_BYTES;
     use futures_util::stream::{iter, pending, unfold};
+    use std::collections::VecDeque;
     use std::io;
 
     type LogItem = Result<LogOutput, bollard::errors::Error>;
@@ -176,6 +224,24 @@ mod tests {
 
     const LONG: Duration = Duration::from_secs(60);
     const SHORT: Duration = Duration::from_millis(10);
+
+    /// Records delivered lines and answers with the queued results (an empty queue means success).
+    #[derive(Default)]
+    struct FakeInput {
+        lines: Vec<Vec<u8>>,
+        results: VecDeque<Result<(), InputFailure>>,
+    }
+
+    impl ConsoleInput for FakeInput {
+        async fn send_line(&mut self, line: &[u8]) -> Result<(), InputFailure> {
+            self.lines.push(line.to_vec());
+            self.results.pop_front().unwrap_or(Ok(()))
+        }
+    }
+
+    fn input_error_text(code: &str) -> String {
+        format!(r#"{{"type":"input_error","code":"{code}"}}"#)
+    }
 
     fn chunk(text: &'static str) -> LogOutput {
         LogOutput::StdOut {
@@ -194,10 +260,31 @@ mod tests {
     }
 
     async fn run<R, L>(
+        receiver: R,
+        logs: L,
+        interval: Duration,
+        max_missed: u32,
+    ) -> (SessionEnd, Vec<Message>)
+    where
+        R: Stream<Item = ClientItem> + Unpin,
+        L: Stream<Item = LogItem> + Unpin,
+    {
+        run_with_input(
+            receiver,
+            logs,
+            interval,
+            max_missed,
+            &mut FakeInput::default(),
+        )
+        .await
+    }
+
+    async fn run_with_input<R, L>(
         mut receiver: R,
         mut logs: L,
         interval: Duration,
         max_missed: u32,
+        input: &mut FakeInput,
     ) -> (SessionEnd, Vec<Message>)
     where
         R: Stream<Item = ClientItem> + Unpin,
@@ -206,11 +293,38 @@ mod tests {
         let mut sent: Vec<Message> = Vec::new();
         let end = tokio::time::timeout(
             Duration::from_secs(5),
-            run_console_session(&mut sent, &mut receiver, &mut logs, interval, max_missed),
+            run_console_session(
+                &mut sent,
+                &mut receiver,
+                &mut logs,
+                input,
+                interval,
+                max_missed,
+            ),
         )
         .await
         .expect("the session must end on its own");
         (end, sent)
+    }
+
+    /// Runs a session whose client sends `frames` and then closes.
+    async fn run_commands(
+        frames: Vec<Message>,
+        input: &mut FakeInput,
+    ) -> (SessionEnd, Vec<Message>) {
+        let client: Vec<ClientItem> = frames
+            .into_iter()
+            .chain([Message::Close(None)])
+            .map(Ok)
+            .collect();
+        run_with_input(
+            Box::pin(iter(client)),
+            Box::pin(pending::<LogItem>()),
+            LONG,
+            2,
+            input,
+        )
+        .await
     }
 
     #[test]
@@ -357,18 +471,105 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn client_text_is_ignored_and_not_echoed() {
-        let client: Vec<ClientItem> =
-            vec![Ok(Message::Text("op me".into())), Ok(Message::Close(None))];
-        let (end, sent) = run(
-            Box::pin(iter(client)),
+    async fn text_command_reaches_stdin_and_is_not_echoed() {
+        let mut input = FakeInput::default();
+        let (end, sent) = run_commands(vec![Message::Text("op me".into())], &mut input).await;
+        assert_eq!(end, SessionEnd::ClientClosed);
+        assert_eq!(input.lines, vec![b"op me\n".to_vec()]);
+        assert!(sent.is_empty(), "{sent:?}");
+    }
+
+    #[tokio::test]
+    async fn binary_command_reaches_stdin() {
+        let mut input = FakeInput::default();
+        let frame = Message::Binary(axum::body::Bytes::from_static(b"list"));
+        run_commands(vec![frame], &mut input).await;
+        assert_eq!(input.lines, vec![b"list\n".to_vec()]);
+    }
+
+    #[tokio::test]
+    async fn oversized_command_is_refused_without_touching_stdin() {
+        let mut input = FakeInput::default();
+        let frame = Message::Text("a".repeat(MAX_CONSOLE_COMMAND_BYTES + 1).into());
+        let (end, sent) = run_commands(vec![frame], &mut input).await;
+        assert_eq!(end, SessionEnd::ClientClosed);
+        assert!(input.lines.is_empty());
+        assert!(
+            matches!(sent.as_slice(), [Message::Text(t)] if t.as_str() == input_error_text("too_long"))
+        );
+    }
+
+    #[tokio::test]
+    async fn control_characters_are_refused_without_touching_stdin() {
+        let mut input = FakeInput::default();
+        let frame = Message::Text("say \u{3}".into());
+        let (_, sent) = run_commands(vec![frame], &mut input).await;
+        assert!(input.lines.is_empty());
+        assert!(
+            matches!(sent.as_slice(), [Message::Text(t)] if t.as_str() == input_error_text("invalid_characters"))
+        );
+    }
+
+    #[tokio::test]
+    async fn not_enabled_is_reported_and_the_next_command_is_still_delivered() {
+        let mut input = FakeInput::default();
+        input.results.push_back(Err(InputFailure::NotEnabled));
+        let frames = vec![Message::Text("one".into()), Message::Text("two".into())];
+        let (end, sent) = run_commands(frames, &mut input).await;
+        assert_eq!(end, SessionEnd::ClientClosed);
+        assert_eq!(input.lines, vec![b"one\n".to_vec(), b"two\n".to_vec()]);
+        assert!(
+            matches!(sent.as_slice(), [Message::Text(t)] if t.as_str() == input_error_text("not_enabled"))
+        );
+    }
+
+    #[tokio::test]
+    async fn unavailable_stdin_is_reported_and_the_session_continues() {
+        let mut input = FakeInput::default();
+        input.results.push_back(Err(InputFailure::Unavailable));
+        let frames = vec![Message::Text("one".into()), Message::Text("two".into())];
+        let (end, sent) = run_commands(frames, &mut input).await;
+        assert_eq!(end, SessionEnd::ClientClosed);
+        assert_eq!(input.lines.len(), 2);
+        assert!(
+            matches!(sent.as_slice(), [Message::Text(t)] if t.as_str() == input_error_text("unavailable"))
+        );
+    }
+
+    #[tokio::test]
+    async fn revoked_permission_closes_with_4003() {
+        let mut input = FakeInput::default();
+        input.results.push_back(Err(InputFailure::Forbidden));
+        let frames = vec![Message::Text("one".into()), Message::Text("two".into())];
+        let (end, sent) = run_commands(frames, &mut input).await;
+        assert_eq!(end, SessionEnd::Forbidden);
+        assert_eq!(input.lines.len(), 1, "no command after the revocation");
+        assert_eq!(sent.len(), 1);
+        assert_close(&sent[0], 4003, "Console permission revoked");
+    }
+
+    #[tokio::test]
+    async fn command_frames_keep_the_session_alive() {
+        let commands = unfold(0u32, |count| async move {
+            tokio::time::sleep(SHORT).await;
+            let item: ClientItem = if count < 10 {
+                Ok(Message::Text("list".into()))
+            } else {
+                Ok(Message::Close(None))
+            };
+            Some((item, count + 1))
+        });
+        let mut input = FakeInput::default();
+        let (end, _) = run_with_input(
+            Box::pin(commands),
             Box::pin(pending::<LogItem>()),
-            LONG,
+            SHORT,
             2,
+            &mut input,
         )
         .await;
         assert_eq!(end, SessionEnd::ClientClosed);
-        assert!(sent.is_empty(), "{sent:?}");
+        assert_eq!(input.lines.len(), 10);
     }
 
     #[tokio::test]
@@ -381,7 +582,14 @@ mod tests {
         let mut logs = Box::pin(iter(vec![Ok(chunk("a\n"))]));
         let end = tokio::time::timeout(
             Duration::from_secs(5),
-            run_console_session(&mut sink, &mut receiver, &mut logs, LONG, 2),
+            run_console_session(
+                &mut sink,
+                &mut receiver,
+                &mut logs,
+                &mut FakeInput::default(),
+                LONG,
+                2,
+            ),
         )
         .await
         .expect("the session must end on its own");

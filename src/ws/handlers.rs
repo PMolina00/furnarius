@@ -14,6 +14,7 @@ use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::store;
 use crate::ws::console::{run_console_session, HEARTBEAT_INTERVAL, MAX_MISSED_HEARTBEATS};
+use crate::ws::input::{ContainerConsoleInput, MAX_CLIENT_MESSAGE_BYTES};
 
 #[derive(Debug, Deserialize)]
 pub struct ConsoleQuery {
@@ -62,7 +63,11 @@ pub async fn server_console_ws_handler(
     // Looked up again: the server may have been deleted since the ticket was issued.
     let cid = store::require_container_id(&state.db, &uuid).await?;
 
-    Ok(ws.on_upgrade(move |socket| handle_console_socket(socket, cid, uuid, state)))
+    // Clients only send short commands; the default 64 MiB limits would let one frame exhaust memory.
+    Ok(ws
+        .max_message_size(MAX_CLIENT_MESSAGE_BYTES)
+        .max_frame_size(MAX_CLIENT_MESSAGE_BYTES)
+        .on_upgrade(move |socket| handle_console_socket(socket, cid, uuid, user.id, state)))
 }
 
 /// Redeems the console ticket, then resolves the user from the database and checks the console permission,
@@ -79,21 +84,25 @@ async fn authorize_console(
     Ok(user)
 }
 
-/// Streams the container's logs to the client until either side ends the session.
+/// Streams the container's logs to the client and forwards its commands until either side ends the session.
 async fn handle_console_socket(
     socket: WebSocket,
     container_id: String,
     uuid: String,
+    user_id: i64,
     state: Arc<AppState>,
 ) {
     let (mut sender, mut receiver) = socket.split();
     let mut logs = Box::pin(state.docker.stream_logs(&container_id));
+    let mut input =
+        ContainerConsoleInput::new(state.clone(), user_id, uuid.clone(), container_id.clone());
 
     info!(uuid = %uuid, container = %container_id, "Live console streaming session started");
     let end = run_console_session(
         &mut sender,
         &mut receiver,
         &mut logs,
+        &mut input,
         HEARTBEAT_INTERVAL,
         MAX_MISSED_HEARTBEATS,
     )

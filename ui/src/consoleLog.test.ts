@@ -3,8 +3,12 @@ import {
   CLOSE_OUTPUT_ENDED,
   CONSOLE_STALE_AFTER_MS,
   classifyLogLine,
+  closedConsoleMessage,
+  consoleCommandError,
   consoleSocketUrl,
+  inputErrorMessage,
   isRetryableConsoleFailure,
+  MAX_CONSOLE_COMMAND_BYTES,
   parseControlMessage,
   reconnectDelayMs,
   shouldAutoReconnect,
@@ -90,6 +94,51 @@ describe('parseControlMessage', () => {
     for (const text of ['{"type":"other"}', 'not json', 'null', '[]', '{"kind":"heartbeat"}']) {
       expect(parseControlMessage(text)).toBeNull();
     }
+  });
+});
+
+describe('input_error frames', () => {
+  it('parses every known code', () => {
+    for (const code of ['too_long', 'invalid_characters', 'not_enabled', 'unavailable']) {
+      expect(parseControlMessage(`{"type":"input_error","code":"${code}"}`)).toEqual({ type: 'input_error', code });
+    }
+  });
+
+  it('keeps the frame but drops an unknown or missing code', () => {
+    for (const text of ['{"type":"input_error","code":"boom"}', '{"type":"input_error"}', '{"type":"input_error","code":7}']) {
+      expect(parseControlMessage(text)).toEqual({ type: 'input_error', code: null });
+    }
+  });
+});
+
+describe('consoleCommandError', () => {
+  it('counts bytes, not characters', () => {
+    expect(consoleCommandError('ñ'.repeat(MAX_CONSOLE_COMMAND_BYTES / 2))).toBeNull();
+    expect(consoleCommandError('ñ'.repeat(MAX_CONSOLE_COMMAND_BYTES / 2) + 'a')).toBe('too_long');
+  });
+
+  it('refuses control characters but allows tab', () => {
+    expect(consoleCommandError('say \u0003')).toBe('invalid_characters');
+    expect(consoleCommandError('a\nb')).toBe('invalid_characters');
+    expect(consoleCommandError('a\tb')).toBeNull();
+  });
+});
+
+describe('inputErrorMessage', () => {
+  it('has a distinct message per code and asks to redeploy when input is not enabled', () => {
+    const codes = ['too_long', 'invalid_characters', 'not_enabled', 'unavailable'] as const;
+    const messages = codes.map((code) => inputErrorMessage(code));
+    expect(new Set(messages).size).toBe(codes.length);
+    expect(inputErrorMessage('not_enabled')).toContain('Vuelve a desplegarlo');
+  });
+});
+
+describe('permission revoked close', () => {
+  it('does not reconnect and explains why', () => {
+    expect(shouldAutoReconnect(4003)).toBe(false);
+    expect(shouldAutoReconnect(1006)).toBe(true);
+    expect(closedConsoleMessage(4003)).toContain('permiso');
+    expect(closedConsoleMessage(4001)).not.toContain('permiso');
   });
 });
 

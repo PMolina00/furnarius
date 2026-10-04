@@ -3,7 +3,10 @@ import { ApiError, api } from '../api';
 import {
   CONSOLE_STALE_AFTER_MS,
   classifyLogLine,
+  closedConsoleMessage,
+  consoleCommandError,
   consoleSocketUrl,
+  inputErrorMessage,
   isRetryableConsoleFailure,
   type LogLineKind,
   parseControlMessage,
@@ -125,7 +128,13 @@ export function ConsoleModal() {
       socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
         if (typeof event.data === 'string') {
           // Text frames are control messages, never log output.
-          if (parseControlMessage(event.data)?.type === 'heartbeat') armWatchdog();
+          const message = parseControlMessage(event.data);
+          if (message?.type === 'heartbeat') armWatchdog();
+          if (message?.type === 'input_error') {
+            // Any server frame proves the connection is alive.
+            armWatchdog();
+            appendLines([inputErrorMessage(message.code)]);
+          }
           return;
         }
         armWatchdog();
@@ -138,7 +147,7 @@ export function ConsoleModal() {
         if (disposed) return;
         if (!shouldAutoReconnect(event.code)) {
           setConnection('ended');
-          appendLines(['[Sistema] El servidor dejó de emitir salida (detenido o eliminado).']);
+          appendLines([closedConsoleMessage(event.code)]);
           return;
         }
         scheduleReconnect();
@@ -187,6 +196,13 @@ export function ConsoleModal() {
     const trimmed = command.trim();
     const socket = socketRef.current;
     if (!trimmed || !socket || socket.readyState !== WebSocket.OPEN) return;
+
+    // The text stays in the input so the user can shorten or fix it.
+    const problem = consoleCommandError(trimmed);
+    if (problem) {
+      appendLines([inputErrorMessage(problem)]);
+      return;
+    }
 
     socket.send(trimmed);
     historyRef.current = [...historyRef.current, trimmed];

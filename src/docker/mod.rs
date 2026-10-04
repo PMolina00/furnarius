@@ -1,15 +1,20 @@
 use bollard::container::{
-    Config, CreateContainerOptions, InspectContainerOptions, LogOutput, LogsOptions,
-    RemoveContainerOptions, RestartContainerOptions, StartContainerOptions, StopContainerOptions,
+    AttachContainerOptions, Config, CreateContainerOptions, InspectContainerOptions, LogOutput,
+    LogsOptions, RemoveContainerOptions, RestartContainerOptions, StartContainerOptions,
+    StopContainerOptions,
 };
 use bollard::image::CreateImageOptions;
-use bollard::models::{CreateImageInfo, EventMessage, PortBinding, PortMap};
+use bollard::models::{
+    ContainerConfig, CreateImageInfo, EventMessage, HostConfig, PortBinding, PortMap,
+};
 use bollard::system::{EventsOptions, Version};
 use bollard::Docker;
 use futures_util::{stream, Stream, StreamExt};
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use tokio::io::AsyncWrite;
 use tracing::{info, warn};
 
 use crate::error::AppError;
@@ -27,6 +32,41 @@ pub use live_state::ContainerLiveState;
 /// Upper bound for pulling one image (large game images on slow links can take minutes; a stalled registry
 /// must not hold the deploy request forever).
 pub(crate) const IMAGE_PULL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+/// Container settings shared by every game container. Stdin stays open without a TTY: a TTY would add line
+/// discipline (control characters acting as signals) and echo every command back into the log stream.
+fn game_container_config(
+    image: &str,
+    exposed_ports: HashMap<String, HashMap<(), ()>>,
+    env: Vec<String>,
+    host_config: HostConfig,
+) -> Config<String> {
+    Config {
+        image: Some(image.to_string()),
+        exposed_ports: Some(exposed_ports),
+        env: Some(env),
+        host_config: Some(host_config),
+        attach_stdin: Some(true),
+        attach_stdout: Some(true),
+        attach_stderr: Some(true),
+        open_stdin: Some(true),
+        stdin_once: Some(false),
+        tty: Some(false),
+        ..Default::default()
+    }
+}
+
+/// Whether the container was created with an open stdin, i.e. whether attaching to it can deliver input.
+pub(crate) fn accepts_stdin(config: Option<&ContainerConfig>) -> bool {
+    config.is_some_and(|config| config.open_stdin == Some(true))
+}
+
+/// Writable end of a container's stdin, or the reason there is none.
+pub enum ContainerStdin {
+    Attached(Pin<Box<dyn AsyncWrite + Send>>),
+    /// The container was created without an open stdin, so no input can ever reach it.
+    NotEnabled,
+}
 
 /// Whether an error means the Docker object (container or image) does not exist.
 pub(crate) fn is_not_found(err: &AppError) -> bool {
@@ -250,18 +290,8 @@ impl DockerManager {
             config.hardening,
         );
 
-        let container_config = Config {
-            image: Some(config.image.to_string()),
-            exposed_ports: Some(exposed_ports),
-            env: Some(env_list),
-            host_config: Some(host_config),
-            attach_stdin: Some(true),
-            attach_stdout: Some(true),
-            attach_stderr: Some(true),
-            open_stdin: Some(true),
-            tty: Some(true),
-            ..Default::default()
-        };
+        let container_config =
+            game_container_config(config.image, exposed_ports, env_list, host_config);
 
         let options = CreateContainerOptions {
             name: config.name,
@@ -330,6 +360,29 @@ impl DockerManager {
             .await?;
         info!(container = %container_id_or_name, "Container removed");
         Ok(())
+    }
+
+    /// Attaches to the container's stdin. Only stdin is requested: output already reaches the console through
+    /// `stream_logs`, and a second output reader would compete with it.
+    pub async fn open_stdin(&self, container_id: &str) -> Result<ContainerStdin, AppError> {
+        let client = self.client()?;
+        let inspect = client
+            .inspect_container(container_id, None::<InspectContainerOptions>)
+            .await?;
+        if !accepts_stdin(inspect.config.as_ref()) {
+            return Ok(ContainerStdin::NotEnabled);
+        }
+
+        let options = AttachContainerOptions::<String> {
+            stdin: Some(true),
+            stream: Some(true),
+            stdout: Some(false),
+            stderr: Some(false),
+            logs: Some(false),
+            detach_keys: None,
+        };
+        let attached = client.attach_container(container_id, Some(options)).await?;
+        Ok(ContainerStdin::Attached(attached.input))
     }
 
     /// Inspects a container's current execution status.
@@ -474,6 +527,34 @@ mod tests {
     use futures_util::stream;
     use std::collections::BTreeSet;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn game_containers_open_stdin_without_a_tty() {
+        let config = game_container_config(
+            "img:1",
+            HashMap::new(),
+            vec!["A=b".into()],
+            HostConfig::default(),
+        );
+        assert_eq!(config.tty, Some(false));
+        assert_eq!(config.open_stdin, Some(true));
+        assert_eq!(config.attach_stdin, Some(true));
+        assert_eq!(config.stdin_once, Some(false));
+        assert_eq!(config.image.as_deref(), Some("img:1"));
+        assert_eq!(config.env, Some(vec!["A=b".to_string()]));
+    }
+
+    #[test]
+    fn accepts_stdin_only_when_open_stdin_is_true() {
+        let with = |open_stdin| ContainerConfig {
+            open_stdin,
+            ..Default::default()
+        };
+        assert!(accepts_stdin(Some(&with(Some(true)))));
+        assert!(!accepts_stdin(Some(&with(Some(false)))));
+        assert!(!accepts_stdin(Some(&with(None))));
+        assert!(!accepts_stdin(None));
+    }
 
     const HOST_MEMORY_ERROR: &str = "Could not determine the Docker host's total memory";
 
