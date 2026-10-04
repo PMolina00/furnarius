@@ -1,6 +1,6 @@
 //! Unix socket transport of the control channel (no protocol logic here).
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use tokio::net::{UnixListener, UnixStream};
 
 use super::{runtime_file, SOCKET_FILE_NAME};
@@ -21,6 +21,13 @@ impl Listener {
     pub(super) async fn bind(endpoint: &str) -> std::io::Result<Self> {
         let path = endpoint.to_owned();
         let std_listener = tokio::task::spawn_blocking(move || {
+            // The socket is the first runtime file created, so on a fresh install its directory does not exist yet.
+            if let Some(dir) = std::path::Path::new(&path).parent() {
+                std::fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o700)
+                    .create(dir)?;
+            }
             // A socket file left by a crashed daemon would make `bind` fail with "address in use"; the caller
             // has already checked that no daemon answers on it.
             match std::fs::remove_file(&path) {
@@ -73,4 +80,28 @@ pub(super) fn test_endpoint() -> TestEndpoint {
     let dir = crate::server::test_support::TestDir::new();
     let name = dir.path().join("test.sock").to_string_lossy().into_owned();
     TestEndpoint { name, _dir: dir }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Regression: on a fresh Linux install `data/` did not exist yet, so the daemon refused to start with
+    // "Cannot open the control channel: No such file or directory".
+    #[tokio::test]
+    async fn bind_creates_the_missing_data_directory_owner_only() {
+        let root = crate::server::test_support::TestDir::new();
+        let data_dir = root.path().join("fresh-install").join("data");
+        let endpoint = data_dir.join("hornero.sock").to_string_lossy().into_owned();
+
+        let _listener = Listener::bind(&endpoint).await.unwrap();
+
+        assert!(std::path::Path::new(&endpoint).exists());
+        let mode = std::fs::metadata(&data_dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            mode & 0o077,
+            0,
+            "data dir must not be readable by others: {mode:o}"
+        );
+    }
 }
