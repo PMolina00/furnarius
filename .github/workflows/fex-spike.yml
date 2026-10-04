@@ -1,0 +1,124 @@
+# Throwaway feasibility check for C17; lives only on the spike/fex-static branch and is never merged.
+# Question: can Hornero build a static FEX from the official upstream source, register it in binfmt_misc
+# on an ARM64 host, and run the x86_64-only Valheim image through Docker until the game is ready?
+name: FEX spike
+
+on:
+  push:
+    branches: [spike/fex-static]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fex:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      VALHEIM_IMAGE: ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a4e292663cf5096d502ff33cc9617015f6d70b6a9ca0968543f165ef2
+    steps:
+      - name: Host facts
+        run: |
+          uname -a; nproc; free -h; getconf PAGESIZE
+          grep -m1 -E 'Features' /proc/cpuinfo || true
+          lscpu | grep -E 'Model name|Vendor' || true
+          mount | grep binfmt_misc || echo "binfmt_misc not mounted"
+          ls /proc/sys/fs/binfmt_misc/
+
+      - name: Image architectures
+        run: docker manifest inspect "${VALHEIM_IMAGE%@*}" | jq -r '.manifests[]?.platform | "\(.os)/\(.architecture)"' || docker manifest inspect "${VALHEIM_IMAGE%@*}" | head -40
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld cmake ninja-build nasm python3 python3-setuptools pkgconf git file
+
+      - name: Pick the latest upstream FEX release tag
+        run: |
+          tag=$(git ls-remote --tags --refs https://github.com/FEX-Emu/FEX.git 'FEX-*' | sed 's|.*refs/tags/||' | sort -V | tail -1)
+          echo "FEX_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Upstream tag: $tag" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Clone upstream FEX
+        run: git clone --depth 1 --branch "$FEX_TAG" --recurse-submodules --shallow-submodules https://github.com/FEX-Emu/FEX.git fex
+
+      - name: Configure (static-pie, tuned for the Oracle Ampere A1 baseline)
+        working-directory: fex
+        run: |
+          grep -nE 'TUNE_CPU|TUNE_ARCH|static' CMakeLists.txt | head -20 || true
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_EXE_LINKER_FLAGS="-static-pie -fuse-ld=lld" \
+            -DTUNE_CPU=neoverse-n1 -DTUNE_ARCH=armv8.2-a \
+            -DBUILD_FEXCONFIG=False -DENABLE_CCACHE=False \
+            -DENABLE_OFFLINE_TELEMETRY=False -DENABLE_GDB_SYMBOLS=False -DBUILD_TESTING=False
+
+      - name: Build
+        working-directory: fex
+        run: |
+          ninja -C build -t targets all | grep -E '^(FEX|FEXLoader|FEXInterpreter|FEXServer)[: ]' || true
+          cmake --build build --target FEX || cmake --build build --target FEXLoader
+          ls -la build/Bin/
+          for b in build/Bin/*; do file "$b"; done
+
+      - name: Static linking result
+        run: |
+          bin=$(ls fex/build/Bin/FEX fex/build/Bin/FEXInterpreter fex/build/Bin/FEXLoader 2>/dev/null | head -1)
+          echo "FEX_BIN=$bin" >> "$GITHUB_ENV"
+          { echo "Binary: $bin"; file "$bin"; ldd "$bin" 2>&1 || true; } | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo install -m 0755 "$bin" /usr/local/bin/FEX
+
+      - name: Register FEX in binfmt_misc (x86_64 and i386, fix-binary flag)
+        run: |
+          # Same magic/mask as qemu-user-static. F opens the interpreter now, so it also works inside containers.
+          printf '%s' ':FEX-x86_64:M:0:\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/local/bin/FEX:POCF' | sudo tee /proc/sys/fs/binfmt_misc/register > /dev/null
+          printf '%s' ':FEX-x86:M:0:\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x03\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/local/bin/FEX:POCF' | sudo tee /proc/sys/fs/binfmt_misc/register > /dev/null
+          cat /proc/sys/fs/binfmt_misc/FEX-x86_64
+
+      - name: Smoke test with small amd64 images
+        run: |
+          {
+            echo "### Smoke"
+            echo "alpine uname: $(docker run --rm --platform linux/amd64 alpine:3.20 uname -m 2>&1)"
+            echo "debian (glibc) uname: $(docker run --rm --platform linux/amd64 debian:bookworm-slim uname -m 2>&1)"
+            echo "i386 image: $(docker run --rm --platform linux/386 debian:bookworm-slim uname -m 2>&1)"
+            echo "TSO off: $(docker run --rm --platform linux/amd64 -e FEX_TSOENABLED=0 debian:bookworm-slim sh -c 'echo ok' 2>&1)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Valheim until ready (TSO on)
+        run: |
+          docker pull --platform linux/amd64 "$VALHEIM_IMAGE"
+          start=$(date +%s)
+          docker run -d --name valheim --platform linux/amd64 --memory 6g \
+            -e SERVER_NAME=spike -e WORLD_NAME=spike -e SERVER_PASS=spike12345 -e PUID=1000 -e PGID=1000 \
+            -p 2456-2457:2456-2457/udp "$VALHEIM_IMAGE"
+          ready=0
+          for _ in $(seq 1 360); do
+            if docker logs valheim 2>&1 | grep -q 'Game server connected'; then ready=1; break; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' valheim)" != "true" ]; then break; fi
+            sleep 5
+          done
+          secs=$(( $(date +%s) - start ))
+          docker stats --no-stream valheim || true
+          {
+            echo "### Valheim"
+            echo "ready=$ready after ${secs}s"
+            echo '```'; docker logs valheim 2>&1 | tail -60; echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$ready" = 1 ]
+
+      - name: Valheim CPU while idle (60 s sample)
+        if: success()
+        run: |
+          for _ in 1 2 3 4 5 6; do docker stats --no-stream --format '{{.CPUPerc}} {{.MemUsage}}' valheim; sleep 10; done | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload FEX binary for inspection
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fex-static-${{ env.FEX_TAG }}
+          path: ${{ env.FEX_BIN }}
+          if-no-files-found: ignore
+          retention-days: 7
