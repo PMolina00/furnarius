@@ -17,7 +17,7 @@ futures-util = "0.3"
 axum = { version = "0.8", features = ["ws", "macros"] }
 
 # Docker API (pure socket/HTTP, zero shell commands)
-bollard = "0.18"
+bollard = "0.21"
 
 # Database (Embedded SQLite async)
 sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "macros"] }
