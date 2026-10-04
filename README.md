@@ -40,7 +40,7 @@
 1. **Rendimiento extremo y consumo mínimo:** menos de **20 MB de RAM en reposo** y un único binario autocontenido.
 2. **Cero dependencias en producción:** la interfaz web (Preact + TypeScript + Vite) se embebe en el ejecutable con `rust-embed`. No requiere Node.js, Nginx ni servidores web externos.
 3. **Comunicación pura con Docker (cero shell):** toda interacción con contenedores e imágenes pasa por la API del Docker Engine mediante `bollard`. Está prohibido invocar comandos como `docker run`.
-4. **Compatibilidad entre arquitecturas:** detecta el procesador (`x86_64` o `aarch64`) y, para juegos x86 en servidores ARM, inyecta una capa de emulación (FEX-Emu) con control del modelo de memoria TSO.
+4. **Compatibilidad entre arquitecturas:** detecta el procesador (`x86_64` o `aarch64`) y, para juegos x86 en servidores ARM, inyectará una capa de emulación (FEX-Emu) con control del modelo de memoria TSO. *En desarrollo:* hoy se detecta la arquitectura y se elige la imagen de la plantilla para cada una; la inyección de FEX-Emu todavía no está implementada.
 
 > **¿Por qué "Hornero"?** El hornero es un ave sudamericana, muy querida en Argentina, que construye con barro nidos sólidos con forma de horno. Así queremos que sea este proyecto: liviano, resistente y hecho para darle un buen hogar a cada servidor.
 
@@ -425,7 +425,7 @@ flowchart LR
 
 - [x] Binario estático en Rust con la interfaz Preact embebida (`rust-embed`).
 - [x] Conexión con Docker Engine vía `bollard`, sin CLI.
-- [x] Detección de arquitectura y resolución de imágenes con FEX-Emu y TSO.
+- [x] Detección de arquitectura y elección de la imagen de la plantilla según la arquitectura.
 - [x] Modo demonio (`--daemon`, `status`, `stop`) y reseteo de contraseña por CLI.
 - [x] Autenticación JWT + Argon2id con roles `admin` y `editor`.
 - [x] Auto-pull de imágenes y límites de RAM/CPU por contenedor.
@@ -448,9 +448,10 @@ flowchart LR
 
 ### 🎮 v0.3 — Operación diaria
 
-- [ ] Reenviar los comandos de la consola al `stdin` del contenedor.
-- [ ] Vista de detalle por servidor (`/servidores/:uuid`) con la consola como pestaña.
-- [ ] Asistente de despliegue en tres pasos (juego → recursos → revisión).
+- [x] Reenviar los comandos de la consola al `stdin` del contenedor.
+- [x] Vista de detalle por servidor (`/servidores/:uuid`) con la consola como pestaña.
+- [x] Asistente de despliegue en tres pasos (juego → recursos → revisión).
+- [ ] Ejecutar juegos x86_64 en hosts ARM64 con FEX-Emu (RootFS x86_64 y control de TSO).
 - [x] Mapear todos los puertos de la plantilla (por ejemplo, Valheim usa 2456 y 2457).
 - [x] Exponer `exit_code` para distinguir "detenido" de "error".
 - [x] Editar la RAM y la CPU de un servidor existente (`PATCH /api/servers/{uuid}`): se aplican en vivo con la API de Docker; bajar la RAM de un servidor en marcha puede detener el juego si ya usa más.
