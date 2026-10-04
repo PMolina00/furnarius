@@ -1,7 +1,7 @@
 import { cpuPriorityLabel, emulationLabel, formatMemory, serverHostPorts } from '../format';
 import { runServerAction } from '../serverActions';
 import type { ServerStatusView } from '../serverStatus';
-import { consoleActiveServer, isAdmin } from '../state';
+import { consoleActiveServer, isAdmin, resourcesActiveServer } from '../state';
 import type { GameServer, GameTemplate } from '../types';
 import { StatusBadge, Tag } from './Badges';
 import { IconButton } from './Button';
@@ -19,7 +19,7 @@ const GRID_COLUMNS =
 function RowActions({ server, status }: Pick<ServerRowData, 'server' | 'status'>) {
   const disabled = status.busy;
   return (
-    <div className="flex w-[136px] items-center justify-end gap-0.5">
+    <div className="flex w-[164px] items-center justify-end gap-0.5">
       {server.running ? (
         <>
           <IconButton icon="stop" label="Detener" disabled={disabled} onClick={() => runServerAction(server, 'stop')} />
@@ -35,6 +35,7 @@ function RowActions({ server, status }: Pick<ServerRowData, 'server' | 'status'>
         />
       )}
       <IconButton icon="terminal" label="Abrir consola" onClick={() => (consoleActiveServer.value = server)} />
+      <IconButton icon="sliders" label="Editar recursos" onClick={() => (resourcesActiveServer.value = server)} />
       {/* Mirrors the server-side DeleteServer permission (admins only); hiding it is UX, the API enforces it. */}
       {isAdmin.value && (
         <IconButton
@@ -98,7 +99,7 @@ export function ServerTable({ rows }: { rows: ServerRowData[] }) {
         <span className="hidden md:block">Puerto</span>
         <span className="hidden md:block">RAM</span>
         <span className="hidden md:block">CPU</span>
-        <span className="w-[136px]" />
+        <span className="w-[164px]" />
       </div>
       {rows.map((row) => (
         <ServerRow key={row.server.uuid} {...row} />

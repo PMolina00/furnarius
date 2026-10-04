@@ -48,6 +48,7 @@ const ICONS = {
       <path d="M21 3v5h-5" />
     </>
   ),
+  sliders: <path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6" />,
   terminal: <path d="M4 17l6-5-6-5M12 19h8" />,
   trash: <path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14" />,
   check: <path d="M5 12l5 5 9-10" />,

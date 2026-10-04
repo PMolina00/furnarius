@@ -4,19 +4,17 @@ import { showToast } from '../feedback';
 import {
   additionalPortsHint,
   archLabel,
-  CPU_PRIORITY_PRESETS,
-  cpuPriorityLabel,
   emulationLabel,
   errorMessage,
-  formatMemory,
 } from '../format';
+import { memoryError } from '../resources';
 import { closeDeployModal, deployRequest, refreshServers, systemInfo, templates } from '../state';
 import type { GameTemplate, ResolvedTemplateView } from '../types';
 import { Button } from './Button';
 import { Field, inputClasses, INPUT_CLASSES } from './Field';
 import { Icon } from './Icon';
 import { Modal } from './Modal';
-import { Segmented, type SegmentedOption } from './Segmented';
+import { ResourceFields } from './ResourceFields';
 
 const FORM_ID = 'deploy-server-form';
 const MAX_PORT = 65535;
@@ -25,12 +23,6 @@ interface FormErrors {
   name?: string;
   port?: string;
   memory?: string;
-}
-
-function cpuOptions(template: GameTemplate | undefined): SegmentedOption<number>[] {
-  const values: number[] = [...CPU_PRIORITY_PRESETS];
-  if (template && !values.includes(template.resources.cpu_shares)) values.push(template.resources.cpu_shares);
-  return values.map((shares) => ({ value: shares, label: cpuPriorityLabel(shares), hint: String(shares) }));
 }
 
 function portHint(template: GameTemplate | undefined): string | undefined {
@@ -45,9 +37,8 @@ function validate(name: string, port: number, memoryMb: number, template: GameTe
   const errors: FormErrors = {};
   if (!name.trim()) errors.name = 'Ponle un nombre a la instancia.';
   if (!Number.isInteger(port) || port < 1 || port > MAX_PORT) errors.port = `Usa un puerto entre 1 y ${MAX_PORT}.`;
-  if (template && memoryMb < template.resources.min_memory_mb) {
-    errors.memory = `La plantilla exige al menos ${template.resources.min_memory_mb} MB.`;
-  }
+  const memoryProblem = memoryError(memoryMb, template);
+  if (memoryProblem) errors.memory = memoryProblem;
   return errors;
 }
 
@@ -205,28 +196,15 @@ export function DeployModal() {
           </Field>
         </div>
 
-        <Field
-          htmlFor="deploy-memory"
-          label="Límite duro de RAM (MB)"
+        <ResourceFields
+          idPrefix="deploy"
+          template={template}
+          memoryMb={memoryMb}
+          onMemoryChange={setMemoryMb}
+          cpuShares={cpuShares}
+          onCpuChange={setCpuShares}
           error={errors.memory}
-          hint={template && `Mínimo de la plantilla: ${template.resources.min_memory_mb} MB · ${formatMemory(memoryMb)} asignados`}
-        >
-          <input
-            id="deploy-memory"
-            type="number"
-            inputMode="numeric"
-            step={256}
-            min={template?.resources.min_memory_mb}
-            value={memoryMb}
-            onInput={(event) => setMemoryMb(Number(event.currentTarget.value))}
-            className={`${inputClasses(Boolean(errors.memory))} font-mono`}
-          />
-        </Field>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold text-fg-2">Prioridad de CPU (CPU shares)</span>
-          <Segmented ariaLabel="Prioridad de CPU" options={cpuOptions(template)} value={cpuShares} onChange={setCpuShares} />
-        </div>
+        />
       </form>
     </Modal>
   );

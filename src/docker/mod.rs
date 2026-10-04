@@ -1,7 +1,7 @@
 use bollard::container::{
     AttachContainerOptions, Config, CreateContainerOptions, InspectContainerOptions, LogOutput,
     LogsOptions, RemoveContainerOptions, RestartContainerOptions, StartContainerOptions,
-    StopContainerOptions,
+    StopContainerOptions, UpdateContainerOptions,
 };
 use bollard::image::CreateImageOptions;
 use bollard::models::{
@@ -18,6 +18,7 @@ use tokio::io::AsyncWrite;
 use tracing::{info, warn};
 
 use crate::error::AppError;
+use crate::servers::model::ServerResources;
 use crate::servers::ports::PublishedPort;
 use crate::servers::status::FOLLOWED_EVENTS;
 
@@ -362,6 +363,26 @@ impl DockerManager {
         Ok(())
     }
 
+    /// Changes the memory and CPU limits of a container in place (a stopped container applies them on its next
+    /// start). Only these limits are sent, so the isolation settings chosen at creation stay untouched.
+    pub async fn update_container_resources(
+        &self,
+        container_id: &str,
+        resources: ServerResources,
+    ) -> Result<(), AppError> {
+        let options = resource_update_options(resources)?;
+        self.client()?
+            .update_container(container_id, options)
+            .await?;
+        info!(
+            container = %container_id,
+            memory_mb = resources.memory_mb,
+            cpu_shares = resources.cpu_shares,
+            "Container resources updated"
+        );
+        Ok(())
+    }
+
     /// Attaches to the container's stdin. Only stdin is requested: output already reaches the console through
     /// `stream_logs`, and a second output reader would compete with it.
     pub async fn open_stdin(&self, container_id: &str) -> Result<ContainerStdin, AppError> {
@@ -457,6 +478,26 @@ pub(crate) fn memory_mb_to_bytes(memory_mb: u64) -> Result<i64, AppError> {
         .checked_mul(1024 * 1024)
         .and_then(|bytes| i64::try_from(bytes).ok())
         .ok_or_else(|| AppError::BadRequest("Memory limit is too large".into()))
+}
+
+/// Docker update payload for new limits. Swap is sent together with memory (twice the memory, the ratio Docker
+/// derives at creation) because Docker rejects a memory increase above the stored swap limit.
+pub(crate) fn resource_update_options(
+    resources: ServerResources,
+) -> Result<UpdateContainerOptions<String>, AppError> {
+    let memory = memory_mb_to_bytes(resources.memory_mb)?;
+    let memory_swap = memory
+        .checked_mul(2)
+        .ok_or_else(|| AppError::BadRequest("Memory limit is too large".into()))?;
+    let cpu_shares = isize::try_from(resources.cpu_shares)
+        .map_err(|_| AppError::BadRequest("CPU shares are too large".into()))?;
+
+    Ok(UpdateContainerOptions {
+        memory: Some(memory),
+        memory_swap: Some(memory_swap),
+        cpu_shares: Some(cpu_shares),
+        ..Default::default()
+    })
 }
 
 /// Converts `SystemInfo.mem_total` into a usable bound; missing or non-positive values fail closed.
@@ -603,6 +644,40 @@ mod tests {
             memory_mb_to_bytes(8_796_093_022_207).unwrap(),
             i64::MAX - 1_048_575
         );
+    }
+
+    #[test]
+    fn resource_update_sends_memory_swap_and_cpu_shares_and_keeps_the_restart_policy() {
+        let options = resource_update_options(ServerResources {
+            memory_mb: 2048,
+            cpu_shares: 512,
+        })
+        .unwrap();
+
+        let json = serde_json::to_value(&options).unwrap();
+        let mut keys: Vec<&str> = json
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["CpuShares", "Memory", "MemorySwap", "RestartPolicy"]);
+        assert_eq!(json["Memory"], 2_147_483_648_i64);
+        assert_eq!(json["MemorySwap"], 4_294_967_296_i64);
+        assert_eq!(json["CpuShares"], 512);
+        // A null policy leaves the container's current policy in place.
+        assert!(json["RestartPolicy"].is_null());
+    }
+
+    #[test]
+    fn resource_update_rejects_memory_whose_swap_overflows_without_panicking() {
+        // Fits i64 as bytes (2^62) but doubling it does not.
+        let result = resource_update_options(ServerResources {
+            memory_mb: 1 << 42,
+            cpu_shares: 512,
+        });
+        assert!(matches!(result, Err(AppError::BadRequest(_))), "{result:?}");
     }
 
     #[test]

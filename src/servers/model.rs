@@ -36,6 +36,22 @@ pub struct CreateServerRequest {
     pub environment: Option<HashMap<String, String>>,
 }
 
+/// Request payload to change the resource limits of a deployed server; omitted fields keep their stored value.
+/// Unknown fields are rejected so a misspelled field cannot silently do nothing.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateResourcesRequest {
+    pub memory_mb: Option<u64>,
+    pub cpu_shares: Option<u32>,
+}
+
+/// Hard memory limit and CPU weight of a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServerResources {
+    pub memory_mb: u64,
+    pub cpu_shares: u32,
+}
+
 /// Server view with real-time Docker operational metrics.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameServerDetailed {

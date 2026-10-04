@@ -23,6 +23,7 @@ use crate::server::health::HEALTH_CHECK_TIMEOUT;
 use crate::servers::handlers::{
     create_server_handler, delete_server_handler, get_server_handler, list_servers_handler,
     restart_server_handler, start_server_handler, stop_server_handler,
+    update_server_resources_handler,
 };
 use crate::templates::handlers::{
     get_template_handler, list_templates_handler, reload_templates_handler,
@@ -80,7 +81,9 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/api/servers/{uuid}",
-            get(get_server_handler).delete(delete_server_handler),
+            get(get_server_handler)
+                .patch(update_server_resources_handler)
+                .delete(delete_server_handler),
         )
         .route("/api/servers/{uuid}/start", post(start_server_handler))
         .route("/api/servers/{uuid}/stop", post(stop_server_handler))
@@ -204,6 +207,8 @@ mod headers_tests;
 mod login_tests;
 #[cfg(test)]
 mod port_tests;
+#[cfg(test)]
+mod resources_tests;
 #[cfg(test)]
 mod server_action_tests;
 #[cfg(test)]

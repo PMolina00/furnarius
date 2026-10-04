@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use crate::db::DbPool;
 use crate::error::AppError;
-use crate::servers::model::GameServer;
+use crate::servers::model::{GameServer, ServerResources};
 use crate::servers::ports::{PortProtocol, PublishedPort};
 use crate::servers::status::{ExitCodeUpdate, ServerStatus, StatusChange};
 
@@ -241,6 +241,30 @@ pub async fn set_status(
         .bind(uuid)
         .execute(db)
         .await?;
+    Ok(())
+}
+
+/// Stores new resource limits; 404 when the server does not exist.
+pub async fn update_resources(
+    db: &DbPool,
+    uuid: &str,
+    resources: ServerResources,
+    now: &str,
+) -> Result<(), AppError> {
+    let memory_mb = i64::try_from(resources.memory_mb)
+        .map_err(|_| AppError::Internal("Memory limit out of range".into()))?;
+    let result = sqlx::query(
+        "UPDATE servers SET memory_mb = ?, cpu_shares = ?, updated_at = ? WHERE uuid = ?",
+    )
+    .bind(memory_mb)
+    .bind(i64::from(resources.cpu_shares))
+    .bind(now)
+    .bind(uuid)
+    .execute(db)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(server_not_found(uuid));
+    }
     Ok(())
 }
 

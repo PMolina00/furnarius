@@ -11,8 +11,12 @@ use crate::auth::{AuthUser, Permission};
 use crate::docker::{ContainerLiveState, DockerManager};
 use crate::error::AppError;
 use crate::server::AppState;
-use crate::servers::lifecycle::{persist_or_discard, remove_container_if_present};
-use crate::servers::model::{CreateServerRequest, GameServer, GameServerDetailed};
+use crate::servers::lifecycle::{
+    persist_or_discard, remove_container_if_present, update_then_persist,
+};
+use crate::servers::model::{
+    CreateServerRequest, GameServer, GameServerDetailed, ServerResources, UpdateResourcesRequest,
+};
 use crate::servers::status::ServerStatus;
 use crate::servers::{ports, store, validation};
 
@@ -146,13 +150,78 @@ pub async fn get_server_handler(
 ) -> Result<Json<GameServerDetailed>, AppError> {
     user.require(Permission::ViewServers)?;
 
-    let server = store::find_server(&state.db, &uuid)
+    let server = find_existing_server(&state, &uuid).await?;
+    Ok(Json(live_detailed_view(&state, server).await))
+}
+
+/// Handler for PATCH /api/servers/:uuid - Changes the memory and CPU limits of a deployed server
+pub async fn update_server_resources_handler(
+    AuthUser(user): AuthUser,
+    State(state): State<Arc<AppState>>,
+    Path(uuid): Path<String>,
+    Json(payload): Json<UpdateResourcesRequest>,
+) -> Result<Json<GameServerDetailed>, AppError> {
+    // Resizing is bounded exactly like deploying, so it needs the same permission.
+    user.require(Permission::CreateServer)?;
+
+    let server = find_existing_server(&state, &uuid).await?;
+    let container_id = store::require_container_id(&state.db, &uuid).await?;
+
+    // Without the template the bounds are unknown; refusing is safer than guessing.
+    let template = state
+        .templates
+        .get(&server.template_id)
+        .await
+        .ok_or_else(|| {
+            AppError::Conflict(format!(
+                "Template '{}' is not loaded; resources cannot be validated",
+                server.template_id
+            ))
+        })?;
+
+    let host_memory_bytes = match payload.memory_mb {
+        Some(_) => Some(state.docker.host_memory_bytes().await?),
+        None => None,
+    };
+    let previous = ServerResources {
+        memory_mb: server.memory_mb,
+        cpu_shares: server.cpu_shares,
+    };
+    let desired =
+        validation::validate_resource_update(&payload, &template, previous, host_memory_bytes)?;
+
+    update_then_persist(
+        &container_id,
+        previous,
+        desired,
+        |resources| {
+            state
+                .docker
+                .update_container_resources(&container_id, resources)
+        },
+        || async {
+            store::update_resources(&state.db, &uuid, desired, &Utc::now().to_rfc3339()).await
+        },
+    )
+    .await?;
+
+    info!(uuid = %uuid, memory_mb = desired.memory_mb, cpu_shares = desired.cpu_shares, "Server resources updated");
+
+    let updated = find_existing_server(&state, &uuid).await?;
+    Ok(Json(live_detailed_view(&state, updated).await))
+}
+
+async fn find_existing_server(state: &AppState, uuid: &str) -> Result<GameServer, AppError> {
+    store::find_server(&state.db, uuid)
         .await?
-        .ok_or_else(|| store::server_not_found(&uuid))?;
+        .ok_or_else(|| store::server_not_found(uuid))
+}
+
+/// Detailed view of one server with the live state of its container.
+async fn live_detailed_view(state: &AppState, server: GameServer) -> GameServerDetailed {
     let container_ids: Vec<String> = server.container_id.iter().cloned().collect();
     let live = live_states(&state.docker, &container_ids).await;
-
-    Ok(Json(detailed_view(&state, server, &live).await))
+    detailed_view(state, server, &live).await
 }
 
 /// Handler for POST /api/servers/:uuid/start

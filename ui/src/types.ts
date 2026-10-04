@@ -123,6 +123,11 @@ export interface GameServer {
   emulation_layer?: string;
 }
 
+export interface UpdateResourcesPayload {
+  memory_mb?: number;
+  cpu_shares?: number;
+}
+
 export interface CreateServerPayload {
   name: string;
   template_id: string;

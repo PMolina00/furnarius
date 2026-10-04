@@ -7,6 +7,7 @@ import {
   LoginResponse,
   ResolvedTemplateView,
   SystemInfo,
+  UpdateResourcesPayload,
   UserInfo,
 } from './types';
 
@@ -84,6 +85,11 @@ export const api = {
   createServer: (payload: CreateServerPayload) =>
     request<GameServer>('/api/servers', {
       method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateServerResources: (uuid: string, payload: UpdateResourcesPayload) =>
+    request<GameServer>(`/api/servers/${encodeURIComponent(uuid)}`, {
+      method: 'PATCH',
       body: JSON.stringify(payload),
     }),
   startServer: (uuid: string) =>

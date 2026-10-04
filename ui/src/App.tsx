@@ -3,6 +3,7 @@ import { Spinner } from './components/Button';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ConsoleModal } from './components/ConsoleModal';
 import { DeployModal } from './components/DeployModal';
+import { EditResourcesModal } from './components/EditResourcesModal';
 import { EmptyState } from './components/EmptyState';
 import { NavLink } from './components/NavLink';
 import { MobileNav, Sidebar } from './components/Sidebar';
@@ -75,6 +76,7 @@ export function App() {
       <MobileNav />
       <DeployModal />
       <ConsoleModal />
+      <EditResourcesModal />
       <ConfirmDialog />
       <Toaster />
     </div>

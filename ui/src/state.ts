@@ -33,6 +33,7 @@ export const usersList = signal<UserListItem[]>([]);
 // Overlays
 export const deployRequest = signal<{ templateId?: string } | null>(null);
 export const consoleActiveServer = signal<GameServer | null>(null);
+export const resourcesActiveServer = signal<GameServer | null>(null);
 
 export function openDeployModal(templateId?: string): void {
   deployRequest.value = { templateId };

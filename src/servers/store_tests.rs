@@ -1,6 +1,7 @@
 use super::*;
 use crate::db::init_db;
 use crate::server::test_support::insert_server_row;
+use crate::servers::model::ServerResources;
 use crate::servers::ports::PortProtocol::{Tcp, Udp};
 use crate::servers::status::ServerStatus;
 
@@ -564,4 +565,54 @@ async fn set_status_touches_only_that_server_and_delete_removes_its_ports() {
     assert!(find_server(&db, "a").await.unwrap().is_none());
     assert_eq!(count(&db, "servers").await, 1);
     assert_eq!(count(&db, "server_ports").await, 1);
+}
+
+#[tokio::test]
+async fn update_resources_changes_only_memory_cpu_and_timestamp_of_that_server() {
+    let db = init_db("sqlite::memory:").await.unwrap();
+    insert_server(&db, &new_server("a", 30000), &[pp(30000, 27015, Udp)])
+        .await
+        .unwrap();
+    insert_server(&db, &new_server("b", 31000), &[pp(31000, 27015, Udp)])
+        .await
+        .unwrap();
+    let row = |uuid: &'static str| {
+        let db = db.clone();
+        async move {
+            sqlx::query_as::<_, (String, String, String, i64, i64, String, String)>(
+                "SELECT name, status, container_id, memory_mb, cpu_shares, created_at, updated_at \
+                 FROM servers WHERE uuid = ?",
+            )
+            .bind(uuid)
+            .fetch_one(&db)
+            .await
+            .unwrap()
+        }
+    };
+    let untouched_before = row("b").await;
+    let (name, status, container, _, _, created_at, _) = row("a").await;
+
+    let resources = ServerResources {
+        memory_mb: 8192,
+        cpu_shares: 256,
+    };
+    update_resources(&db, "a", resources, "t2").await.unwrap();
+
+    assert_eq!(
+        row("a").await,
+        (
+            name,
+            status,
+            container,
+            8192,
+            256,
+            created_at,
+            "t2".to_owned()
+        )
+    );
+    assert_eq!(row("b").await, untouched_before);
+    assert!(matches!(
+        update_resources(&db, "missing", resources, "t3").await,
+        Err(AppError::NotFound(_))
+    ));
 }

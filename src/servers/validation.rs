@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::error::AppError;
-use crate::servers::model::CreateServerRequest;
+use crate::servers::model::{CreateServerRequest, ServerResources, UpdateResourcesRequest};
 use crate::templates::model::{GameTemplate, ResourceLimits};
 
 // Display name for lists and cards; fits the UI's longest default name with room to spare.
@@ -53,6 +53,41 @@ pub fn validate_create_request(
         memory_mb,
         cpu_shares,
         environment,
+    })
+}
+
+/// Validates new resource limits for an existing server with the same bounds as deployment. Omitted fields keep
+/// the `current` value and are not re-validated: the template or the host may have changed since they were stored,
+/// and that must not block an unrelated change. The host RAM is only needed (and required) when memory changes.
+pub fn validate_resource_update(
+    request: &UpdateResourcesRequest,
+    template: &GameTemplate,
+    current: ServerResources,
+    host_memory_bytes: Option<u64>,
+) -> Result<ServerResources, AppError> {
+    if request.memory_mb.is_none() && request.cpu_shares.is_none() {
+        return Err(AppError::BadRequest(
+            "Nothing to update: send memory_mb and/or cpu_shares".to_string(),
+        ));
+    }
+
+    let memory_mb = match request.memory_mb {
+        Some(requested) => {
+            let host_memory_bytes = host_memory_bytes.ok_or_else(|| {
+                AppError::Internal("Host memory is required to validate a memory change".into())
+            })?;
+            validate_memory(Some(requested), &template.resources, host_memory_bytes)?
+        }
+        None => current.memory_mb,
+    };
+    let cpu_shares = match request.cpu_shares {
+        Some(requested) => validate_cpu_shares(Some(requested), &template.resources)?,
+        None => current.cpu_shares,
+    };
+
+    Ok(ServerResources {
+        memory_mb,
+        cpu_shares,
     })
 }
 
@@ -701,5 +736,93 @@ resources:
         for _ in 0..32 {
             assert_eq!(bad_request(validate(&request_with_env(&entries))), first);
         }
+    }
+
+    const CURRENT: ServerResources = ServerResources {
+        memory_mb: 3000,
+        cpu_shares: 1024,
+    };
+
+    fn update(
+        memory_mb: Option<u64>,
+        cpu_shares: Option<u32>,
+        host_memory_bytes: Option<u64>,
+    ) -> Result<ServerResources, AppError> {
+        validate_resource_update(
+            &UpdateResourcesRequest {
+                memory_mb,
+                cpu_shares,
+            },
+            &base_template(),
+            CURRENT,
+            host_memory_bytes,
+        )
+    }
+
+    fn assert_update_rejected(result: Result<ServerResources, AppError>, expected: &str) {
+        match result {
+            Err(AppError::BadRequest(message)) => assert!(
+                message.contains(expected),
+                "message {message:?} does not contain {expected:?}"
+            ),
+            other => panic!("expected AppError::BadRequest, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn update_without_fields_is_rejected() {
+        assert_update_rejected(update(None, None, Some(HOST_8_GIB)), "Nothing to update");
+    }
+
+    #[test]
+    fn update_of_only_cpu_keeps_the_current_memory_and_needs_no_host_memory() {
+        let resources = update(None, Some(512), None).unwrap();
+        assert_eq!(
+            resources,
+            ServerResources {
+                memory_mb: 3000,
+                cpu_shares: 512
+            }
+        );
+    }
+
+    #[test]
+    fn update_memory_below_the_template_minimum_is_rejected() {
+        assert_update_rejected(
+            update(Some(1023), None, Some(HOST_8_GIB)),
+            "is below the minimum of 1024 MB",
+        );
+    }
+
+    #[test]
+    fn update_memory_above_the_host_ceiling_is_rejected() {
+        assert_update_rejected(
+            update(Some(7681), None, Some(HOST_8_GIB)),
+            &format!("exceeds the maximum of 7680 {M2_SUFFIX}"),
+        );
+        assert_eq!(
+            update(Some(7680), None, Some(HOST_8_GIB))
+                .unwrap()
+                .memory_mb,
+            7680
+        );
+    }
+
+    #[test]
+    fn update_cpu_shares_are_bounded_like_deploy() {
+        for invalid in [1, 262_145] {
+            assert_update_rejected(update(None, Some(invalid), None), C1);
+        }
+        for valid in [2, 262_144] {
+            assert_eq!(update(None, Some(valid), None).unwrap().cpu_shares, valid);
+        }
+    }
+
+    #[test]
+    fn update_memory_without_host_memory_is_an_internal_error() {
+        assert!(matches!(
+            update(Some(2048), None, None),
+            Err(AppError::Internal(_))
+        ));
     }
 }

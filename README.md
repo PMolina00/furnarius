@@ -430,7 +430,7 @@ flowchart LR
 - [ ] Asistente de despliegue en tres pasos (juego → recursos → revisión).
 - [x] Mapear todos los puertos de la plantilla (por ejemplo, Valheim usa 2456 y 2457).
 - [x] Exponer `exit_code` para distinguir "detenido" de "error".
-- [ ] Editar los recursos de un servidor existente.
+- [x] Editar la RAM y la CPU de un servidor existente (`PATCH /api/servers/{uuid}`): se aplican en vivo con la API de Docker; bajar la RAM de un servidor en marcha puede detener el juego si ya usa más.
 
 ### 🚀 v0.4 — Instalación y releases
 
