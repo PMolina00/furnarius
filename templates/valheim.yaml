@@ -3,9 +3,10 @@ name: "Valheim Dedicated Server"
 description: "A brutal exploration and survival game for 1-10 players set in a procedurally-generated purgatory."
 category: "Survival"
 architecture_native: "x86_64"
+# Update the tag and the digest together: the digest is what gets pulled, the tag only documents it.
 images:
-  amd64: "ghcr.io/lloesche/valheim-server:latest"
-  arm64: "ghcr.io/lloesche/valheim-server:latest"
+  amd64: "ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a4e292663cf5096d502ff33cc9617015f6d70b6a9ca0968543f165ef2"
+  arm64: "ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a4e292663cf5096d502ff33cc9617015f6d70b6a9ca0968543f165ef2"
 emulation:
   required_on_arm64: true
   layer: "fex-emu"
@@ -18,6 +19,7 @@ ports:
   - port: 2457
     protocol: "udp"
     description: "Steam query port"
+# 2458/udp is only needed for crossplay (CROSSPLAY=true) or RPC mods; add it here together with that variable.
 environment:
   SERVER_NAME:
     default: "My Valheim Server"
@@ -28,9 +30,17 @@ environment:
     description: "World save file identifier"
     required: true
   SERVER_PASS:
-    default: "secret123"
-    description: "Server password (minimum 5 characters)"
+    description: "Server password (at least 5 characters; the game refuses shorter ones)"
     required: true
+    min_length: 5
+    secret: true
+  # The image remaps its "valheim" user to these ids and runs the game processes as it, never as root.
+  PUID:
+    default: "1000"
+    description: "User id the game processes run as"
+  PGID:
+    default: "1000"
+    description: "Group id the game processes run as"
 install:
   tool: "steamcmd"
   app_id: 896660
@@ -44,3 +54,4 @@ resources:
 log_parser:
   ready_pattern: "Game server connected"
   crash_pattern: "CrashHandler"
+stop_timeout_secs: 120 # the game saves the world on SIGTERM, which takes longer than the default

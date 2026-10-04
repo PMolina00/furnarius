@@ -1,9 +1,11 @@
 import type { ComponentChildren } from 'preact';
 import {
-  DEPLOY_FIELD_IDS,
   DEPLOY_STEP_LABELS,
   DEPLOY_STEPS,
   canJumpTo,
+  deployFieldId,
+  envField,
+  userSuppliedVariables,
   type DeployDraft,
   type DeployErrors,
   type DeployStep,
@@ -116,15 +118,17 @@ interface GameStepProps {
   resolved: ResolvedTemplateView | null;
   onTemplateChange: (templateId: string) => void;
   onNameChange: (name: string) => void;
+  onEnvChange: (key: string, value: string) => void;
 }
 
-export function GameStep({ templates, draft, errors, resolved, onTemplateChange, onNameChange }: GameStepProps) {
+export function GameStep({ templates, draft, errors, resolved, onTemplateChange, onNameChange, onEnvChange }: GameStepProps) {
+  const template = templates.find((candidate) => candidate.id === draft.templateId);
   return (
     <>
       <StepHeading>Elige el juego</StepHeading>
-      <Field htmlFor={DEPLOY_FIELD_IDS.template} label="Plantilla" error={errors.template}>
+      <Field htmlFor={deployFieldId('template')} label="Plantilla" error={errors.template}>
         <select
-          id={DEPLOY_FIELD_IDS.template}
+          id={deployFieldId('template')}
           value={draft.templateId}
           onChange={(event) => onTemplateChange(event.currentTarget.value)}
           className={inputClasses(Boolean(errors.template))}
@@ -137,14 +141,27 @@ export function GameStep({ templates, draft, errors, resolved, onTemplateChange,
         </select>
       </Field>
       {resolved && <ArchitectureNotice resolved={resolved} />}
-      <Field htmlFor={DEPLOY_FIELD_IDS.name} label="Nombre de la instancia" error={errors.name}>
+      <Field htmlFor={deployFieldId('name')} label="Nombre de la instancia" error={errors.name}>
         <input
-          id={DEPLOY_FIELD_IDS.name}
+          id={deployFieldId('name')}
           value={draft.name}
           onInput={(event) => onNameChange(event.currentTarget.value)}
           className={inputClasses(Boolean(errors.name))}
         />
       </Field>
+      {template &&
+        userSuppliedVariables(template).map(([key, variable]) => (
+          <Field key={key} htmlFor={deployFieldId(envField(key))} label={key} error={errors[envField(key)]} hint={variable.description}>
+            <input
+              id={deployFieldId(envField(key))}
+              type={variable.secret ? 'password' : 'text'}
+              autoComplete={variable.secret ? 'new-password' : 'off'}
+              value={draft.environment[key] ?? ''}
+              onInput={(event) => onEnvChange(key, event.currentTarget.value)}
+              className={inputClasses(Boolean(errors[envField(key)]))}
+            />
+          </Field>
+        ))}
     </>
   );
 }
@@ -162,9 +179,9 @@ export function ResourcesStep({ template, draft, errors, onPortChange, onMemoryC
   return (
     <>
       <StepHeading>Puerto y recursos</StepHeading>
-      <Field htmlFor={DEPLOY_FIELD_IDS.port} label="Puerto del host" error={errors.port} hint={portHint(template)}>
+      <Field htmlFor={deployFieldId('port')} label="Puerto del host" error={errors.port} hint={portHint(template)}>
         <input
-          id={DEPLOY_FIELD_IDS.port}
+          id={deployFieldId('port')}
           type="number"
           inputMode="numeric"
           value={draft.port}
@@ -215,8 +232,14 @@ export function ReviewStep({ payload, template, resolved }: ReviewStepProps) {
         <InfoRow label="CPU">
           {cpuPriorityLabel(payload.cpu_shares ?? 0)} ({payload.cpu_shares})
         </InfoRow>
+        {template &&
+          userSuppliedVariables(template).map(([key, variable]) => (
+            <InfoRow key={key} label={key}>
+              {variable.secret ? '••••••' : (payload.environment?.[key] ?? '')}
+            </InfoRow>
+          ))}
       </InfoCard>
-      <p className="text-xs text-muted">Se usarán las variables de entorno por defecto de la plantilla.</p>
+      <p className="text-xs text-muted">Las demás variables de entorno usan los valores por defecto de la plantilla.</p>
     </>
   );
 }

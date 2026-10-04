@@ -49,6 +49,8 @@ export interface EnvVariable {
   default: string;
   description: string;
   required: boolean;
+  min_length?: number;
+  secret: boolean;
 }
 
 export interface ResourceLimits {

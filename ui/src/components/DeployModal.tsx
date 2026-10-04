@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api';
 import {
-  DEPLOY_FIELD_IDS,
   DEPLOY_STEP_LABELS,
   DEPLOY_STEPS,
   applyTemplate,
   buildCreatePayload,
+  deployFieldId,
+  envField,
   deployFailure,
   initialDraft,
   firstErrorField,
@@ -28,7 +29,7 @@ import { Modal } from './Modal';
 
 const FORM_ID = 'deploy-server-form';
 
-const EMPTY_DRAFT: DeployDraft = { templateId: '', name: '', port: 0, memoryMb: 0, cpuShares: 1024 };
+const EMPTY_DRAFT: DeployDraft = { templateId: '', name: '', port: 0, memoryMb: 0, cpuShares: 1024, environment: {} };
 
 /** Where keyboard focus goes after the next render: an invalid field, or the step heading. */
 interface FocusRequest {
@@ -82,7 +83,7 @@ export function DeployModal() {
 
   useEffect(() => {
     if (!focusRequest) return;
-    const targetId = focusRequest.field ? DEPLOY_FIELD_IDS[focusRequest.field] : STEP_HEADING_ID;
+    const targetId = focusRequest.field ? deployFieldId(focusRequest.field) : STEP_HEADING_ID;
     document.getElementById(targetId)?.focus();
   }, [focusRequest]);
 
@@ -96,6 +97,12 @@ export function DeployModal() {
   const editDraft = (changes: Partial<DeployDraft>, field: DeployField) => {
     setDraft((current) => ({ ...current, ...changes }));
     setErrors((current) => ({ ...current, [field]: undefined }));
+    setFailure(null);
+  };
+
+  const editEnvironment = (key: string, value: string) => {
+    setDraft((current) => ({ ...current, environment: { ...current.environment, [key]: value } }));
+    setErrors((current) => ({ ...current, [envField(key)]: undefined }));
     setFailure(null);
   };
 
@@ -202,6 +209,7 @@ export function DeployModal() {
             resolved={resolved}
             onTemplateChange={changeTemplate}
             onNameChange={(name) => editDraft({ name }, 'name')}
+            onEnvChange={editEnvironment}
           />
         )}
         {step === 'resources' && (

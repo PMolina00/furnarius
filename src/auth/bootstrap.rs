@@ -46,11 +46,12 @@ pub fn validate_admin_password_setting(password: &str) -> Result<(), AppError> {
 
 /// Creates the `admin` account on first boot. `admin_password` is `ADMIN_PASSWORD` (validated against the
 /// policy; a weak value stops the start-up instead of creating a weak administrator). A generated password is
-/// written only to `credentials_path` (0600), never to stdout or logs.
+/// written only to `credentials_path` (0600), never to stdout or logs. `panel_port` only feeds the banner.
 pub async fn ensure_admin_user(
     pool: &DbPool,
     admin_password: Option<String>,
     credentials_path: &Path,
+    panel_port: u16,
 ) -> Result<(), AppError> {
     let user_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
         .fetch_one(pool)
@@ -93,7 +94,7 @@ pub async fn ensure_admin_user(
 
     println!(
         "{}",
-        admin_banner(AdminEvent::FirstBoot, source, credentials_path)
+        admin_banner(AdminEvent::FirstBoot, source, credentials_path, panel_port)
     );
     info!(
         username = ADMIN_USERNAME,
@@ -155,8 +156,8 @@ pub async fn reset_admin_password(
 }
 
 /// Console banner shown after `reset-password`. Never contains the password.
-pub fn reset_banner(source: PasswordSource, credentials_path: &Path) -> String {
-    admin_banner(AdminEvent::Reset, source, credentials_path)
+pub fn reset_banner(source: PasswordSource, credentials_path: &Path, panel_port: u16) -> String {
+    admin_banner(AdminEvent::Reset, source, credentials_path, panel_port)
 }
 
 /// Logs a reminder at every start while the credentials file still exists.
@@ -172,17 +173,25 @@ pub fn warn_if_initial_credentials_left(credentials_path: &Path) {
 }
 
 /// Console banner for first boot / reset. Never contains the password.
-fn admin_banner(event: AdminEvent, source: PasswordSource, credentials_path: &Path) -> String {
+fn admin_banner(
+    event: AdminEvent,
+    source: PasswordSource,
+    credentials_path: &Path,
+    panel_port: u16,
+) -> String {
     let path = credentials_path.display();
+    let panel_url = format!("http://localhost:{panel_port}");
     let (marker, lines) = match (event, source) {
         (AdminEvent::FirstBoot, PasswordSource::Generated) => (
             "!",
             vec![
                 "PRIMER INICIO DETECTADO - CONFIGURACIÓN INICIAL DE ADMINISTRADOR".to_string(),
                 format!("Se creó la cuenta `admin`. La contraseña generada está en {path}"),
-                "(solo legible por tu usuario). Inicia sesión, cámbiala y borra ese archivo."
-                    .to_string(),
-                "Ingrese a http://localhost:8080 e inicie sesión.".to_string(),
+                format!(
+                    "{}. Inicia sesión, cámbiala y borra ese archivo.",
+                    credentials_access_note()
+                ),
+                format!("Ingrese a {panel_url} e inicie sesión."),
             ],
         ),
         (AdminEvent::FirstBoot, PasswordSource::Provided) => (
@@ -190,7 +199,7 @@ fn admin_banner(event: AdminEvent, source: PasswordSource, credentials_path: &Pa
             vec![
                 "PRIMER INICIO DETECTADO - CONFIGURACIÓN INICIAL DE ADMINISTRADOR".to_string(),
                 "Se creó la cuenta `admin` con la contraseña de ADMIN_PASSWORD.".to_string(),
-                "Ingrese a http://localhost:8080 e inicie sesión.".to_string(),
+                format!("Ingrese a {panel_url} e inicie sesión."),
             ],
         ),
         (AdminEvent::Reset, PasswordSource::Generated) => (
@@ -198,14 +207,14 @@ fn admin_banner(event: AdminEvent, source: PasswordSource, credentials_path: &Pa
             vec![
                 format!("Contraseña de `admin` restablecida. La nueva contraseña está en {path};"),
                 "bórralo después de iniciar sesión.".to_string(),
-                "Puedes iniciar sesión inmediatamente en http://localhost:8080".to_string(),
+                format!("Puedes iniciar sesión inmediatamente en {panel_url}"),
             ],
         ),
         (AdminEvent::Reset, PasswordSource::Provided) => (
             "+",
             vec![
                 "Contraseña de `admin` restablecida con la contraseña indicada.".to_string(),
-                "Puedes iniciar sesión inmediatamente en http://localhost:8080".to_string(),
+                format!("Puedes iniciar sesión inmediatamente en {panel_url}"),
             ],
         ),
     };
@@ -216,6 +225,16 @@ fn admin_banner(event: AdminEvent, source: PasswordSource, credentials_path: &Pa
         .map(|line| format!(" [{marker}] {line}\n"))
         .collect();
     format!("\n{rule}\n{body}{rule}\n")
+}
+
+/// Who can read the credentials file: Unix files are created 0600, while Windows only inherits the permissions
+/// of the folder, so promising "owner only" there would be false.
+fn credentials_access_note() -> &'static str {
+    if cfg!(unix) {
+        "(solo legible por tu usuario)"
+    } else {
+        "(en Windows hereda los permisos de la carpeta data/)"
+    }
 }
 
 /// Contents of the credentials file, including the instruction to delete it.
@@ -253,6 +272,7 @@ mod tests {
     /// Set only in the child process started by `first_boot_never_prints_the_password_to_stdout`.
     const STDOUT_PROBE_ENV: &str = "HORNERO_TEST_STDOUT_PROBE_DIR";
     const PROVIDED_PASSWORD: &str = "provided-password-1";
+    const PANEL_PORT: u16 = 9123;
 
     struct Fixture {
         db: DbPool,
@@ -310,7 +330,9 @@ mod tests {
         let f = Fixture::new().await;
         let path = f.credentials_path();
 
-        ensure_admin_user(&f.db, None, &path).await.unwrap();
+        ensure_admin_user(&f.db, None, &path, PANEL_PORT)
+            .await
+            .unwrap();
 
         let users = f.users().await;
         assert_eq!(users.len(), 1);
@@ -330,7 +352,12 @@ mod tests {
             .await
             .unwrap());
 
-        let banner = admin_banner(AdminEvent::FirstBoot, PasswordSource::Generated, &path);
+        let banner = admin_banner(
+            AdminEvent::FirstBoot,
+            PasswordSource::Generated,
+            &path,
+            PANEL_PORT,
+        );
         assert!(banner.contains(&path.display().to_string()), "{banner}");
         assert!(!banner.contains(&password), "banner leaks the password");
     }
@@ -340,7 +367,7 @@ mod tests {
         let f = Fixture::new().await;
         let path = f.credentials_path();
 
-        ensure_admin_user(&f.db, Some(PROVIDED_PASSWORD.into()), &path)
+        ensure_admin_user(&f.db, Some(PROVIDED_PASSWORD.into()), &path, PANEL_PORT)
             .await
             .unwrap();
 
@@ -356,7 +383,12 @@ mod tests {
             "a provided password must not be written to disk"
         );
 
-        let banner = admin_banner(AdminEvent::FirstBoot, PasswordSource::Provided, &path);
+        let banner = admin_banner(
+            AdminEvent::FirstBoot,
+            PasswordSource::Provided,
+            &path,
+            PANEL_PORT,
+        );
         assert!(banner.contains("ADMIN_PASSWORD"), "{banner}");
         assert!(
             !banner.contains(PROVIDED_PASSWORD),
@@ -370,8 +402,10 @@ mod tests {
         let path = f.credentials_path();
         insert_user_with_password_hash(&f.db, "someone", "editor", "hash").await;
 
-        ensure_admin_user(&f.db, None, &path).await.unwrap();
-        ensure_admin_user(&f.db, Some(PROVIDED_PASSWORD.into()), &path)
+        ensure_admin_user(&f.db, None, &path, PANEL_PORT)
+            .await
+            .unwrap();
+        ensure_admin_user(&f.db, Some(PROVIDED_PASSWORD.into()), &path, PANEL_PORT)
             .await
             .unwrap();
 
@@ -385,7 +419,7 @@ mod tests {
         let path = f.credentials_path();
 
         for weak in ["short".to_string(), "x".repeat(129)] {
-            match ensure_admin_user(&f.db, Some(weak.clone()), &path).await {
+            match ensure_admin_user(&f.db, Some(weak.clone()), &path, PANEL_PORT).await {
                 Err(AppError::Config(message)) => {
                     assert!(message.contains("ADMIN_PASSWORD"), "{message}");
                     assert!(!message.contains(&weak), "message echoes the password");
@@ -430,7 +464,7 @@ mod tests {
             "a provided password must not be written to disk"
         );
 
-        let banner = reset_banner(PasswordSource::Provided, &path);
+        let banner = reset_banner(PasswordSource::Provided, &path, PANEL_PORT);
         assert!(
             !banner.contains("new-admin-password"),
             "banner leaks the password"
@@ -464,7 +498,7 @@ mod tests {
             .iter()
             .any(|(username, role, _)| username == "editor" && role == "editor"));
 
-        let banner = reset_banner(PasswordSource::Generated, &path);
+        let banner = reset_banner(PasswordSource::Generated, &path, PANEL_PORT);
         assert!(banner.contains(&path.display().to_string()), "{banner}");
         assert!(!banner.contains(&password), "banner leaks the password");
     }
@@ -509,7 +543,7 @@ mod tests {
         };
         let dir = std::path::PathBuf::from(dir);
         let generated_db = init_db("sqlite::memory:").await.unwrap();
-        ensure_admin_user(&generated_db, None, &dir.join("generated.txt"))
+        ensure_admin_user(&generated_db, None, &dir.join("generated.txt"), PANEL_PORT)
             .await
             .unwrap();
         let provided_db = init_db("sqlite::memory:").await.unwrap();
@@ -517,6 +551,7 @@ mod tests {
             &provided_db,
             Some(PROVIDED_PASSWORD.into()),
             &dir.join("provided.txt"),
+            PANEL_PORT,
         )
         .await
         .unwrap();
@@ -554,5 +589,34 @@ mod tests {
                 "provided password printed"
             );
         }
+    }
+
+    #[test]
+    fn every_banner_points_at_the_configured_panel_port() {
+        let path = Path::new("data/initial_credentials.txt");
+        let banners = [
+            admin_banner(AdminEvent::FirstBoot, PasswordSource::Generated, path, 9123),
+            admin_banner(AdminEvent::FirstBoot, PasswordSource::Provided, path, 9123),
+            reset_banner(PasswordSource::Generated, path, 9123),
+            reset_banner(PasswordSource::Provided, path, 9123),
+        ];
+        for banner in banners {
+            assert!(banner.contains("http://localhost:9123"), "{banner}");
+            assert!(!banner.contains("8080"), "{banner}");
+        }
+    }
+
+    #[test]
+    fn owner_only_wording_follows_the_platform() {
+        let banner = admin_banner(
+            AdminEvent::FirstBoot,
+            PasswordSource::Generated,
+            Path::new("data/initial_credentials.txt"),
+            PANEL_PORT,
+        );
+        let owner_only = "(solo legible por tu usuario)";
+        let inherited = "(en Windows hereda los permisos de la carpeta data/)";
+        assert_eq!(banner.contains(owner_only), cfg!(unix), "{banner}");
+        assert_eq!(banner.contains(inherited), !cfg!(unix), "{banner}");
     }
 }

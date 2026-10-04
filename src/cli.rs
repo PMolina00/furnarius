@@ -10,7 +10,7 @@ use crate::auth::bootstrap::{reset_admin_password, reset_banner, INITIAL_CREDENT
 use crate::control::{self, ControlRequest};
 use crate::db::init_db;
 use crate::error::AppError;
-use crate::startup::{database_url_from_env, run_daemon, StartupConfig};
+use crate::startup::{database_url_from_env, port_from_env, run_daemon, StartupConfig};
 
 /// Longest password line `reset-password --stdin` reads. The policy maximum is far lower; this only bounds memory.
 const MAX_STDIN_PASSWORD_BYTES: usize = 4096;
@@ -104,6 +104,8 @@ pub fn password_from_reader(reader: impl BufRead) -> Result<String, AppError> {
 }
 
 async fn reset_password(input: PasswordInput) -> Result<(), AppError> {
+    // Validated first so a bad PORT fails before stdin is read or the database is touched.
+    let panel_port = port_from_env()?;
     let new_password = match input {
         PasswordInput::Generate => None,
         PasswordInput::Stdin => Some(
@@ -115,7 +117,7 @@ async fn reset_password(input: PasswordInput) -> Result<(), AppError> {
     let db_pool = init_db(&database_url_from_env()).await?;
     let credentials_path = Path::new(INITIAL_CREDENTIALS_FILE);
     let source = reset_admin_password(&db_pool, new_password, credentials_path).await?;
-    println!("{}", reset_banner(source, credentials_path));
+    println!("{}", reset_banner(source, credentials_path, panel_port));
     Ok(())
 }
 

@@ -76,6 +76,22 @@ pub fn database_url_from_env() -> String {
     std::env::var("DATABASE_URL").unwrap_or_else(|_| DEFAULT_DATABASE_URL.to_owned())
 }
 
+/// `PORT` as the daemon reads it, or the default when unset.
+pub fn port_from_env() -> Result<u16, AppError> {
+    parse_port(std::env::var("PORT").ok())
+}
+
+fn parse_port(value: Option<String>) -> Result<u16, AppError> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_PORT);
+    };
+    value
+        .parse::<u16>()
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or_else(|| AppError::Config("PORT must be a number between 1 and 65535".into()))
+}
+
 impl StartupConfig {
     pub fn from_env() -> Result<Self, AppError> {
         // Read through the dedicated helper: `std::env::var(..).ok()` would turn a non-UTF-8 secret into
@@ -88,16 +104,7 @@ impl StartupConfig {
     }
 
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, AppError> {
-        let port = match lookup("PORT") {
-            None => DEFAULT_PORT,
-            Some(value) => value
-                .parse::<u16>()
-                .ok()
-                .filter(|port| *port != 0)
-                .ok_or_else(|| {
-                    AppError::Config("PORT must be a number between 1 and 65535".into())
-                })?,
-        };
+        let port = parse_port(lookup("PORT"))?;
 
         let jwt_env_secret = lookup("JWT_SECRET");
         if jwt_env_secret
@@ -214,6 +221,7 @@ async fn run_services(
         &db_pool,
         config.admin_password,
         Path::new(INITIAL_CREDENTIALS_FILE),
+        config.port,
     )
     .await?;
     tokio::task::spawn_blocking(|| {
@@ -403,5 +411,15 @@ mod tests {
             !shown.contains("twelve-chars") && !shown.contains(&"s".repeat(40)),
             "{shown}"
         );
+    }
+
+    #[test]
+    fn parse_port_defaults_when_unset_and_rejects_invalid_values() {
+        assert_eq!(parse_port(None).unwrap(), 8080);
+        assert_eq!(parse_port(Some("9000".into())).unwrap(), 9000);
+        for invalid in ["0", "abc"] {
+            let message = parse_port(Some(invalid.into())).unwrap_err().to_string();
+            assert!(message.contains("PORT"), "{message}");
+        }
     }
 }

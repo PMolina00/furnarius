@@ -1,7 +1,7 @@
 import { ApiError } from './api';
 import { errorMessage } from './format';
 import { memoryError } from './resources';
-import type { CreateServerPayload, GameTemplate } from './types';
+import type { CreateServerPayload, EnvVariable, GameTemplate } from './types';
 
 export const DEPLOY_STEPS = ['game', 'resources', 'review'] as const;
 export type DeployStep = (typeof DEPLOY_STEPS)[number];
@@ -18,20 +18,37 @@ export interface DeployDraft {
   port: number;
   memoryMb: number;
   cpuShares: number;
+  /** Values typed for the variables the template leaves to the user, by variable name. */
+  environment: Record<string, string>;
 }
 
-export type DeployField = 'template' | 'name' | 'port' | 'memory';
+type FixedDeployField = 'template' | 'name' | 'port' | 'memory';
+export type EnvField = `env:${string}`;
+export type DeployField = FixedDeployField | EnvField;
 export type DeployErrors = Partial<Record<DeployField, string>>;
 
-export const DEPLOY_FIELD_IDS: Record<DeployField, string> = {
+export function envField(key: string): EnvField {
+  return `env:${key}`;
+}
+
+function isEnvField(field: string): field is EnvField {
+  return field.startsWith('env:');
+}
+
+const FIXED_FIELD_IDS: Record<FixedDeployField, string> = {
   template: 'deploy-template',
   name: 'deploy-name',
   port: 'deploy-port',
   memory: 'deploy-memory',
 };
 
+export function deployFieldId(field: DeployField): string {
+  return isEnvField(field) ? `deploy-env-${field.slice('env:'.length)}` : FIXED_FIELD_IDS[field];
+}
+
 const MAX_PORT = 65535;
-const FIELD_ORDER: DeployField[] = ['template', 'name', 'port', 'memory'];
+const FIELDS_BEFORE_ENV: DeployField[] = ['template', 'name'];
+const FIELDS_AFTER_ENV: DeployField[] = ['port', 'memory'];
 
 /** Same limit the backend enforces, counted in code points so emoji count once. */
 export const MAX_SERVER_NAME_CHARS = 64;
@@ -56,10 +73,11 @@ export function draftForTemplate(template: GameTemplate): DeployDraft {
   return {
     templateId: template.id,
     name: defaultName(template),
-    // Templates always declare a port; the fallback only keeps the field numeric.
-    port: template.ports[0]?.port ?? 25565,
+    // 0 is not a valid port, so a template without ports is blocked by validation instead of getting a guessed one.
+    port: template.ports[0]?.port ?? 0,
     memoryMb: template.resources.default_memory_mb,
     cpuShares: template.resources.cpu_shares,
+    environment: {},
   };
 }
 
@@ -77,12 +95,35 @@ export function applyTemplate(draft: DeployDraft, previous: GameTemplate | undef
   return keepsTypedName ? { ...fresh, name: draft.name } : fresh;
 }
 
+/** Variables the template leaves to the user: required and without a default, sorted for a stable form order. */
+export function userSuppliedVariables(template: GameTemplate): Array<[string, EnvVariable]> {
+  return Object.entries(template.environment)
+    .filter(([, variable]) => variable.required && variable.default === '')
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+export function envValueError(value: string, variable: EnvVariable): string | undefined {
+  if (value.trim() === '') return variable.required ? 'Este campo es obligatorio.' : undefined;
+  // Code points, like the backend counts characters.
+  if (variable.min_length !== undefined && [...value].length < variable.min_length) {
+    return `Mínimo ${variable.min_length} caracteres.`;
+  }
+  return undefined;
+}
+
 export function stepErrors(step: DeployStep, draft: DeployDraft, template: GameTemplate | undefined): DeployErrors {
   const errors: DeployErrors = {};
   if (step === 'game' || step === 'review') {
     if (!template) errors.template = 'Elige una plantilla.';
     const nameProblem = serverNameError(draft.name);
     if (nameProblem) errors.name = nameProblem;
+    if (template) {
+      if (template.ports.length === 0) errors.template = 'Esta plantilla no declara puertos.';
+      for (const [key, variable] of userSuppliedVariables(template)) {
+        const problem = envValueError(draft.environment[key] ?? '', variable);
+        if (problem) errors[envField(key)] = problem;
+      }
+    }
   }
   if (step === 'resources' || step === 'review') {
     const portProblem = portError(draft.port);
@@ -98,7 +139,9 @@ export function firstInvalidStep(draft: DeployDraft, template: GameTemplate | un
 }
 
 export function firstErrorField(errors: DeployErrors): DeployField | null {
-  return FIELD_ORDER.find((field) => errors[field] !== undefined) ?? null;
+  const envFields = Object.keys(errors).filter(isEnvField).sort();
+  const order = [...FIELDS_BEFORE_ENV, ...envFields, ...FIELDS_AFTER_ENV];
+  return order.find((field) => errors[field] !== undefined) ?? null;
 }
 
 export function nextStep(step: DeployStep): DeployStep | null {
@@ -116,13 +159,16 @@ export function canJumpTo(target: DeployStep, current: DeployStep): boolean {
 
 /** The single source for both the review and the request body, so the user sees exactly what is sent. */
 export function buildCreatePayload(draft: DeployDraft): CreateServerPayload {
-  return {
+  const payload: CreateServerPayload = {
     name: draft.name.trim(),
     template_id: draft.templateId,
     port: draft.port,
     memory_mb: draft.memoryMb,
     cpu_shares: draft.cpuShares,
   };
+  // Omitted when empty so templates without user-supplied variables send exactly what they did before.
+  if (Object.keys(draft.environment).length > 0) payload.environment = draft.environment;
+  return payload;
 }
 
 export interface DeployFailure {

@@ -19,6 +19,7 @@ use crate::servers::model::{
 };
 use crate::servers::status::ServerStatus;
 use crate::servers::{ports, store, validation};
+use crate::templates::model::{GameTemplate, StopTimeout};
 
 /// Handler for POST /api/servers - Deploys a new game server container
 pub async fn create_server_handler(
@@ -60,6 +61,7 @@ pub async fn create_server_handler(
         is_emulated: resolved.is_emulated,
         tso_weakened: resolved.tso_weakened,
         hardening: crate::docker::ContainerHardening::for_template(template),
+        stop_timeout: template.stop_timeout_secs,
     };
 
     let container_id = state.docker.create_game_container(deploy_config).await?;
@@ -274,9 +276,6 @@ pub async fn delete_server_handler(
     Ok(Json(json!({ "success": true, "deleted": uuid })))
 }
 
-/// Seconds Docker waits for the game to exit on its own before killing it.
-const GRACEFUL_STOP_TIMEOUT_SECS: u8 = 15;
-
 #[derive(Clone, Copy)]
 enum PowerAction {
     Start,
@@ -294,24 +293,41 @@ impl PowerAction {
     }
 }
 
+/// Grace period of the server's template. Stopping must never be blocked by a template that was removed or
+/// failed to load after the server was created, so that case falls back to the default.
+fn stop_timeout_for(template: Option<&GameTemplate>) -> StopTimeout {
+    match template {
+        Some(template) => template.stop_timeout_secs,
+        None => {
+            warn!("Template of the server is not loaded; stopping with the default grace period");
+            StopTimeout::default()
+        }
+    }
+}
+
 async fn apply_power_action(
     state: &AppState,
     uuid: &str,
     action: PowerAction,
 ) -> Result<Json<Value>, AppError> {
-    let container_id = store::require_container_id(&state.db, uuid).await?;
+    let server = find_existing_server(state, uuid).await?;
+    let container_id = server
+        .container_id
+        .ok_or_else(|| AppError::BadRequest("Server has no allocated container".into()))?;
     match action {
         PowerAction::Start => state.docker.start_container(&container_id).await?,
         PowerAction::Stop => {
+            let template = state.templates.get(&server.template_id).await;
             state
                 .docker
-                .stop_container(&container_id, GRACEFUL_STOP_TIMEOUT_SECS)
+                .stop_container(&container_id, stop_timeout_for(template.as_ref()))
                 .await?
         }
         PowerAction::Restart => {
+            let template = state.templates.get(&server.template_id).await;
             state
                 .docker
-                .restart_container(&container_id, GRACEFUL_STOP_TIMEOUT_SECS)
+                .restart_container(&container_id, stop_timeout_for(template.as_ref()))
                 .await?
         }
     }
@@ -396,5 +412,15 @@ mod tests {
             ServerStatus::Running
         );
         assert_eq!(PowerAction::Stop.resulting_status(), ServerStatus::Stopped);
+    }
+
+    #[test]
+    fn stop_timeout_comes_from_the_template_and_defaults_when_it_is_missing() {
+        assert_eq!(stop_timeout_for(None), StopTimeout::default());
+        assert_eq!(stop_timeout_for(None).get(), 15);
+
+        let valheim =
+            GameTemplate::from_yaml(include_str!("../../templates/valheim.yaml")).unwrap();
+        assert_eq!(stop_timeout_for(Some(&valheim)).get(), 120);
     }
 }

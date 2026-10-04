@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
+pub use crate::templates::bounds::{EnvMinLength, StopTimeout};
+
 /// Game Template Specification (Game-agnostic definition loaded from YAML/JSON).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GameTemplate {
@@ -25,6 +27,9 @@ pub struct GameTemplate {
     pub resources: ResourceLimits,
     #[serde(default)]
     pub security: TemplateSecurity,
+    /// Grace period between SIGTERM and SIGKILL when the server stops, long enough for the game to save.
+    #[serde(default)]
+    pub stop_timeout_secs: StopTimeout,
 }
 
 impl GameTemplate {
@@ -84,10 +89,18 @@ fn default_protocol() -> String {
 /// Container environment variable definition.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EnvVariable {
+    /// Value used when the user supplies none; empty when the template leaves the choice to the user.
+    #[serde(default)]
     pub default: String,
     pub description: String,
     #[serde(default)]
     pub required: bool,
+    /// Shortest value accepted, in characters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_length: Option<EnvMinLength>,
+    /// Hint for the UI to hide the value while typing; it does not change how the value is stored.
+    #[serde(default)]
+    pub secret: bool,
 }
 
 /// Installation directives (e.g. SteamCMD or custom scripts).
@@ -429,8 +442,10 @@ mod tests {
             .map(|p| (p.port, p.protocol.as_str()))
             .collect();
         assert_eq!(ports, [(2456, "udp"), (2457, "udp")]);
-        assert_eq!(t.environment.len(), 3);
-        assert!(t.environment.values().all(|v| v.required));
+        assert_eq!(t.environment.len(), 5);
+        for key in ["SERVER_NAME", "WORLD_NAME", "SERVER_PASS"] {
+            assert!(t.environment[key].required, "{key} must stay required");
+        }
         let install = t.install.unwrap();
         assert_eq!(install.tool.as_deref(), Some("steamcmd"));
         assert_eq!(install.app_id, Some(896660));
@@ -525,5 +540,103 @@ description: c
 "
         )
         .is_ok());
+    }
+
+    #[test]
+    fn stop_timeout_defaults_to_fifteen_seconds_and_is_bounded() {
+        assert_eq!(parse_with("").unwrap().stop_timeout_secs.get(), 15);
+        assert_eq!(
+            parse_with("stop_timeout_secs: 120\n")
+                .unwrap()
+                .stop_timeout_secs
+                .get(),
+            120
+        );
+        let err = parse_with("stop_timeout_secs: 301\n")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("stop_timeout_secs must be between 1 and 300"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn env_variable_default_is_optional_and_constraints_parse() {
+        let t = parse_with(
+            "environment:
+  PLAIN:
+    description: d
+  PASS:
+    description: d
+    required: true
+    min_length: 5
+    secret: true
+",
+        )
+        .unwrap();
+        let plain = &t.environment["PLAIN"];
+        assert_eq!(plain.default, "");
+        assert!(plain.min_length.is_none());
+        assert!(!plain.secret);
+        let pass = &t.environment["PASS"];
+        assert_eq!(pass.min_length.map(EnvMinLength::get), Some(5));
+        assert!(pass.secret);
+
+        let plain_json = serde_json::to_value(plain).unwrap();
+        assert!(plain_json.get("min_length").is_none(), "{plain_json}");
+        let pass_json = serde_json::to_value(pass).unwrap();
+        assert_eq!(pass_json["min_length"], 5);
+        assert_eq!(pass_json["secret"], true);
+    }
+
+    #[test]
+    fn shipped_valheim_template_pins_its_image_and_requires_a_password() {
+        use crate::docker::image_ref::{parse_image_reference, ImageVersion};
+
+        let t = GameTemplate::from_yaml(VALHEIM_YAML).unwrap();
+        let arm64 = t.images.arm64.clone().unwrap();
+        for image in [&t.images.amd64, &arm64] {
+            assert!(
+                image.starts_with("ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:"),
+                "{image}"
+            );
+            let reference = parse_image_reference(image).unwrap();
+            assert_eq!(
+                reference.version,
+                ImageVersion::Digest(
+                    "sha256:f3ccde9a4e292663cf5096d502ff33cc9617015f6d70b6a9ca0968543f165ef2"
+                        .to_string()
+                )
+            );
+        }
+
+        let pass = &t.environment["SERVER_PASS"];
+        assert!(pass.required);
+        assert_eq!(pass.default, "");
+        assert_eq!(pass.min_length.map(EnvMinLength::get), Some(5));
+        assert!(pass.secret);
+        for id in ["PUID", "PGID"] {
+            assert_eq!(t.environment[id].default, "1000");
+            assert!(!t.environment[id].required);
+        }
+        assert_eq!(t.stop_timeout_secs.get(), 120);
+        let ports: Vec<u16> = t.ports.iter().map(|p| p.port).collect();
+        assert_eq!(ports, [2456, 2457]);
+    }
+
+    #[test]
+    fn shipped_defaults_satisfy_their_own_min_length() {
+        for yaml in [MINECRAFT_YAML, VALHEIM_YAML] {
+            let t = GameTemplate::from_yaml(yaml).unwrap();
+            for (key, variable) in &t.environment {
+                if let (false, Some(min)) = (variable.default.is_empty(), variable.min_length) {
+                    assert!(
+                        variable.default.chars().count() >= usize::from(min.get()),
+                        "default of {key} is shorter than its min_length"
+                    );
+                }
+            }
+        }
     }
 }

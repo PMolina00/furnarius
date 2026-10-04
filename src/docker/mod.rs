@@ -21,9 +21,10 @@ use crate::error::AppError;
 use crate::servers::model::ServerResources;
 use crate::servers::ports::PublishedPort;
 use crate::servers::status::FOLLOWED_EVENTS;
+use crate::templates::model::StopTimeout;
 
 mod hardening;
-mod image_ref;
+pub(crate) mod image_ref;
 mod live_state;
 
 pub use hardening::ContainerHardening;
@@ -34,6 +35,14 @@ pub use live_state::ContainerLiveState;
 /// must not hold the deploy request forever).
 pub(crate) const IMAGE_PULL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 
+/// Margin added to the stop timeout for the client request: Docker answers a stop only after the container has
+/// exited, so a client timeout equal to (or below) the grace period would abort a stop that is still saving.
+const STOP_REQUEST_MARGIN: Duration = Duration::from_secs(30);
+
+pub(crate) fn stop_request_timeout(timeout: StopTimeout) -> Duration {
+    Duration::from_secs(u64::from(timeout.get())) + STOP_REQUEST_MARGIN
+}
+
 /// Container settings shared by every game container. Stdin stays open without a TTY: a TTY would add line
 /// discipline (control characters acting as signals) and echo every command back into the log stream.
 fn game_container_config(
@@ -41,6 +50,7 @@ fn game_container_config(
     exposed_ports: HashMap<String, HashMap<(), ()>>,
     env: Vec<String>,
     host_config: HostConfig,
+    stop_timeout: StopTimeout,
 ) -> Config<String> {
     Config {
         image: Some(image.to_string()),
@@ -53,6 +63,8 @@ fn game_container_config(
         open_stdin: Some(true),
         stdin_once: Some(false),
         tty: Some(false),
+        // Stored on the container so a stop issued by anything else (Docker itself, a host shutdown) waits as long.
+        stop_timeout: Some(i64::from(stop_timeout.get())),
         ..Default::default()
     }
 }
@@ -171,6 +183,7 @@ pub struct ContainerDeployConfig<'a> {
     pub is_emulated: bool,
     pub tso_weakened: bool,
     pub hardening: ContainerHardening<'a>,
+    pub stop_timeout: StopTimeout,
 }
 
 impl DockerManager {
@@ -291,8 +304,13 @@ impl DockerManager {
             config.hardening,
         );
 
-        let container_config =
-            game_container_config(config.image, exposed_ports, env_list, host_config);
+        let container_config = game_container_config(
+            config.image,
+            exposed_ports,
+            env_list,
+            host_config,
+            config.stop_timeout,
+        );
 
         let options = CreateContainerOptions {
             name: config.name,
@@ -317,16 +335,17 @@ impl DockerManager {
         Ok(())
     }
 
-    /// Stops a container gracefully with a timeout.
+    /// Stops a container gracefully: Docker sends SIGTERM and kills it after `timeout`.
     pub async fn stop_container(
         &self,
         container_id_or_name: &str,
-        timeout_secs: u8,
+        timeout: StopTimeout,
     ) -> Result<(), AppError> {
         let options = StopContainerOptions {
-            t: i64::from(timeout_secs),
+            t: i64::from(timeout.get()),
         };
         self.client()?
+            .with_timeout(stop_request_timeout(timeout))
             .stop_container(container_id_or_name, Some(options))
             .await?;
         info!(container = %container_id_or_name, "Container stopped");
@@ -337,12 +356,15 @@ impl DockerManager {
     pub async fn restart_container(
         &self,
         container_id_or_name: &str,
-        timeout_secs: u8,
+        timeout: StopTimeout,
     ) -> Result<(), AppError> {
         let options = RestartContainerOptions {
-            t: isize::from(timeout_secs),
+            t: isize::try_from(timeout.get()).map_err(|_| {
+                AppError::Internal("Stop timeout does not fit the Docker API".into())
+            })?,
         };
         self.client()?
+            .with_timeout(stop_request_timeout(timeout))
             .restart_container(container_id_or_name, Some(options))
             .await?;
         info!(container = %container_id_or_name, "Container restarted");
@@ -576,13 +598,23 @@ mod tests {
             HashMap::new(),
             vec!["A=b".into()],
             HostConfig::default(),
+            StopTimeout::try_from(120).unwrap(),
         );
         assert_eq!(config.tty, Some(false));
         assert_eq!(config.open_stdin, Some(true));
         assert_eq!(config.attach_stdin, Some(true));
         assert_eq!(config.stdin_once, Some(false));
         assert_eq!(config.image.as_deref(), Some("img:1"));
+        assert_eq!(config.stop_timeout, Some(120));
         assert_eq!(config.env, Some(vec!["A=b".to_string()]));
+    }
+
+    #[test]
+    fn stop_requests_outlive_the_grace_period_by_thirty_seconds() {
+        assert_eq!(
+            stop_request_timeout(StopTimeout::try_from(120).unwrap()),
+            Duration::from_secs(150)
+        );
     }
 
     #[test]
@@ -922,6 +954,7 @@ mod tests {
                     extra_capabilities: &[],
                     pids_limit: Default::default(),
                 },
+                stop_timeout: StopTimeout::default(),
             })
             .await;
         assert!(matches!(result, Err(AppError::BadRequest(_))), "{result:?}");

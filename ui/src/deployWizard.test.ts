@@ -7,6 +7,7 @@ import {
   defaultName,
   deployFailure,
   draftForTemplate,
+  envValueError,
   firstErrorField,
   firstInvalidStep,
   initialDraft,
@@ -15,9 +16,10 @@ import {
   previousStep,
   serverNameError,
   stepErrors,
+  userSuppliedVariables,
   type DeployDraft,
 } from './deployWizard';
-import type { GameTemplate } from './types';
+import type { EnvVariable, GameTemplate } from './types';
 
 function template(overrides: { id?: string; name?: string; port?: number; minMemoryMb?: number; defaultMemoryMb?: number } = {}): GameTemplate {
   return {
@@ -36,7 +38,7 @@ function template(overrides: { id?: string; name?: string; port?: number; minMem
 }
 
 function draft(overrides: Partial<DeployDraft> = {}): DeployDraft {
-  return { templateId: 'valheim', name: 'Mi mundo', port: 2456, memoryMb: 4096, cpuShares: 1024, ...overrides };
+  return { templateId: 'valheim', name: 'Mi mundo', port: 2456, memoryMb: 4096, cpuShares: 1024, environment: {}, ...overrides };
 }
 
 describe('serverNameError', () => {
@@ -173,5 +175,71 @@ describe('initialDraft', () => {
   it('never replaces a draft the user already has', () => {
     const edited = draft({ name: 'Editado' });
     expect(initialDraft(edited, [template({ id: 'minecraft' })])).toBe(edited);
+  });
+});
+
+function variable(overrides: Partial<EnvVariable> = {}): EnvVariable {
+  return { default: '', description: '', required: true, secret: false, ...overrides };
+}
+
+function templateWithEnvironment(environment: Record<string, EnvVariable>): GameTemplate {
+  return { ...template(), environment };
+}
+
+describe('templates without ports', () => {
+  it('T16: yield port 0 and a template error instead of a guessed port', () => {
+    const portless = { ...template(), ports: [] } as GameTemplate;
+    const created = draftForTemplate(portless);
+    expect(created.port).toBe(0);
+    expect(stepErrors('game', created, portless).template).toBe('Esta plantilla no declara puertos.');
+    expect(stepErrors('game', draftForTemplate(template()), template()).template).toBeUndefined();
+  });
+});
+
+describe('userSuppliedVariables', () => {
+  it('T17: keeps only required variables without a default, sorted by name', () => {
+    const t = templateWithEnvironment({
+      ZETA: variable(),
+      ALPHA: variable({ min_length: 5, secret: true }),
+      WITH_DEFAULT: variable({ default: 'x' }),
+      OPTIONAL: variable({ required: false }),
+    });
+    expect(userSuppliedVariables(t).map(([key]) => key)).toEqual(['ALPHA', 'ZETA']);
+  });
+});
+
+describe('envValueError', () => {
+  it('T18: rejects blank values, counts code points for the minimum and accepts enough characters', () => {
+    const password = variable({ min_length: 5 });
+    expect(envValueError('   ', password)).toBe('Este campo es obligatorio.');
+    expect(envValueError('abcd', password)).toBe('Mínimo 5 caracteres.');
+    expect(envValueError('ñññññ', password)).toBeUndefined();
+    expect(envValueError('😀😀😀😀😀', password)).toBeUndefined();
+  });
+});
+
+describe('environment in the wizard', () => {
+  const t = templateWithEnvironment({ SERVER_PASS: variable({ min_length: 5, secret: true }) });
+
+  it('T19: the game step blocks a missing variable and the payload carries it only when present', () => {
+    const missing = stepErrors('game', draft(), t);
+    expect(missing['env:SERVER_PASS']).toBe('Este campo es obligatorio.');
+    expect(firstErrorField(missing)).toBe('env:SERVER_PASS');
+    expect(firstInvalidStep(draft(), t)).toBe('game');
+
+    const short = stepErrors('game', draft({ environment: { SERVER_PASS: 'abcd' } }), t);
+    expect(short['env:SERVER_PASS']).toBe('Mínimo 5 caracteres.');
+
+    const valid = draft({ environment: { SERVER_PASS: 'abcde' } });
+    expect(stepErrors('game', valid, t)['env:SERVER_PASS']).toBeUndefined();
+    expect(buildCreatePayload(valid).environment).toEqual({ SERVER_PASS: 'abcde' });
+    expect('environment' in buildCreatePayload(draft())).toBe(false);
+  });
+
+  it('T20: switching template resets the typed variables', () => {
+    const previous = template();
+    const next = template({ id: 'minecraft', name: 'Minecraft' });
+    const result = applyTemplate(draft({ environment: { SERVER_PASS: 'abcde' } }), previous, next);
+    expect(result.environment).toEqual({});
   });
 });

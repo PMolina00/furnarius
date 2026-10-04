@@ -175,11 +175,25 @@ fn validate_environment(
     }
 
     let sorted_template_env: BTreeMap<&String, _> = template.environment.iter().collect();
-    for (key, var) in sorted_template_env {
+    for (&key, var) in &sorted_template_env {
         let is_blank = merged.get(key).is_none_or(|value| value.trim().is_empty());
         if var.required && is_blank {
             return Err(AppError::BadRequest(format!(
                 "Environment variable '{key}' is required by the template"
+            )));
+        }
+    }
+
+    for (&key, var) in &sorted_template_env {
+        let Some(min_length) = var.min_length else {
+            continue;
+        };
+        let value = merged.get(key).map_or("", String::as_str);
+        // Counted in characters, as the game counts them; the value itself is never echoed.
+        if !value.is_empty() && value.chars().count() < usize::from(min_length.get()) {
+            return Err(AppError::BadRequest(format!(
+                "Environment variable '{key}' must be at least {} characters long",
+                min_length.get()
             )));
         }
     }
@@ -289,6 +303,8 @@ resources:
             default: default.to_string(),
             description: "test variable".to_string(),
             required,
+            min_length: None,
+            secret: false,
         }
     }
 
@@ -824,5 +840,65 @@ resources:
             update(Some(2048), None, None),
             Err(AppError::Internal(_))
         ));
+    }
+
+    /// The base template plus a variable the user must fill in with at least five characters.
+    fn template_with_password(required: bool) -> GameTemplate {
+        let mut template = base_template();
+        template.environment.insert(
+            "PASSWORD".to_string(),
+            EnvVariable {
+                min_length: Some(crate::templates::model::EnvMinLength::try_from(5).unwrap()),
+                secret: true,
+                ..env_var("", required)
+            },
+        );
+        template
+    }
+
+    fn validate_password(
+        template: &GameTemplate,
+        value: Option<&str>,
+    ) -> Result<ValidatedServerRequest, AppError> {
+        let entries: Vec<(&str, &str)> = value.map(|v| ("PASSWORD", v)).into_iter().collect();
+        validate_create_request(&request_with_env(&entries), template, HOST_8_GIB)
+    }
+
+    #[test]
+    fn required_variable_without_default_must_be_supplied() {
+        assert_bad_request(
+            validate_password(&template_with_password(true), None),
+            "Environment variable 'PASSWORD' is required by the template",
+        );
+    }
+
+    #[test]
+    fn value_shorter_than_min_length_is_rejected_without_echoing_it() {
+        let template = template_with_password(true);
+        let message = bad_request(validate_password(&template, Some("abcd")));
+        assert!(
+            message.contains("'PASSWORD' must be at least 5 characters long"),
+            "{message}"
+        );
+        assert!(!message.contains("abcd"), "value echoed in {message:?}");
+
+        let validated = validate_password(&template, Some("abcde")).unwrap();
+        assert_eq!(validated.environment["PASSWORD"], "abcde");
+    }
+
+    #[test]
+    fn min_length_counts_characters_not_bytes() {
+        let template = template_with_password(true);
+        assert!(validate_password(&template, Some("ñññññ")).is_ok());
+        assert_bad_request(
+            validate_password(&template, Some("ññññ")),
+            "must be at least 5 characters long",
+        );
+    }
+
+    #[test]
+    fn optional_variable_with_min_length_may_be_left_empty() {
+        let validated = validate_password(&template_with_password(false), None).unwrap();
+        assert_eq!(validated.environment["PASSWORD"], "");
     }
 }

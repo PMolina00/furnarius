@@ -200,8 +200,9 @@ name: "Valheim Dedicated Server"
 category: "Survival"
 architecture_native: "x86_64"
 images:
-  amd64: "ghcr.io/lloesche/valheim-server:latest"
-  arm64: "ghcr.io/lloesche/valheim-server:latest"
+  # Versión y digest fijados: actualiza el tag y el digest a la vez
+  amd64: "ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a…"
+  arm64: "ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a…"
 emulation:
   required_on_arm64: true
   layer: "fex-emu"
@@ -215,6 +216,15 @@ environment:
   SERVER_NAME:
     default: "My Valheim Server"
     required: true
+  SERVER_PASS:
+    description: "Server password (at least 5 characters)"
+    required: true               # Sin `default`: el usuario debe indicarla al desplegar
+    min_length: 5                # Longitud mínima en caracteres (1–256)
+    secret: true                 # La interfaz oculta el valor al escribirlo
+  PUID:
+    default: "1000"              # `default` es opcional (vacío si se omite)
+    description: "User id the game processes run as"
+stop_timeout_secs: 120         # Segundos de gracia al detener (1–300, por defecto 15)
 resources:
   default_memory_mb: 4096
   min_memory_mb: 2048
@@ -230,7 +240,9 @@ security:
 
 **Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`. Un puerto del host no puede usarlo otro servidor: el despliegue se rechaza con HTTP 409, sea cual sea el protocolo.
 
-**Aislamiento.** Cada contenedor se crea sin modo privilegiado, sin red ni PID del host y sin montar el socket de Docker; se eliminan todas las *capabilities* salvo `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID` y `SETUID` (las imágenes arrancan como root para ajustar los permisos de sus datos; la de Minecraft pasa después a un usuario sin privilegios, mientras que la de Valheim sigue como root dentro del contenedor, sujeta a estas mismas restricciones), se activa `no-new-privileges` y se limita el número de procesos con `resources.pids_limit`. Una plantilla solo puede pedir `NET_BIND_SERVICE`, `AUDIT_WRITE` o `SYS_CHROOT` en `security.extra_capabilities`; cualquier otro valor invalida la plantilla. Los contenedores creados con versiones anteriores no cambian hasta volver a desplegarlos.
+**Aislamiento.** Cada contenedor se crea sin modo privilegiado, sin red ni PID del host y sin montar el socket de Docker; se eliminan todas las *capabilities* salvo `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID` y `SETUID` (las imágenes arrancan como root para ajustar los permisos de sus datos; la de Minecraft pasa después a un usuario sin privilegios, y la de Valheim, con `PUID`/`PGID` `1000`, ejecuta los procesos del juego sin privilegios), se activa `no-new-privileges` y se limita el número de procesos con `resources.pids_limit`. Una plantilla solo puede pedir `NET_BIND_SERVICE`, `AUDIT_WRITE` o `SYS_CHROOT` en `security.extra_capabilities`; cualquier otro valor invalida la plantilla. Los contenedores creados con versiones anteriores no cambian hasta volver a desplegarlos.
+
+**Variables de entorno.** `default` es opcional; una variable `required` sin `default` la debe indicar el usuario al desplegar (el asistente la pide en el paso «Juego»). `min_length` valida la longitud en caracteres en el servidor y `secret` solo indica a la interfaz que oculte el valor. `stop_timeout_secs` es el tiempo que Docker espera tras `SIGTERM` antes de matar el contenedor; se guarda también en el contenedor y las peticiones de parar o reiniciar esperan ese tiempo más 30 s. Las plantillas ya copiadas en `templates/` y los contenedores existentes conservan sus valores anteriores; actualiza la plantilla a mano o vuelve a desplegar.
 
 **Borrado.** Al borrar un servidor, si Docker no puede eliminar el contenedor, el servidor no se borra y se muestra el error (reintenta cuando Docker responda). Si falla el guardado de un servidor recién desplegado, su contenedor se elimina para no dejar puertos ocupados.
 
