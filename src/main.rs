@@ -127,6 +127,10 @@ async fn main() -> Result<(), AppError> {
         health: HealthCache::default(),
     });
 
+    // Runs for the daemon's lifetime and is dropped with the runtime on shutdown. If Docker is unreachable now, it
+    // keeps retrying with backoff (the daemon starts without Docker too).
+    tokio::spawn(servers::status_sync::run(app_state.clone()));
+
     // 8. Configure Axum Router
     let app = create_router(app_state);
 

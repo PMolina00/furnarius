@@ -109,6 +109,7 @@ export interface GameServer {
   template_id: string;
   container_id?: string;
   status: string;
+  exit_code: number | null;
   port: number;
   ports: PublishedPort[];
   memory_mb: number;

@@ -12,6 +12,8 @@ pub struct GameServer {
     pub template_id: String,
     pub container_id: Option<String>,
     pub status: String,
+    /// Last exit code reported by Docker; `None` while running or before the first exit.
+    pub exit_code: Option<i64>,
     /// Primary host port.
     pub port: u16,
     /// Every published port; empty for servers deployed before port mappings were stored.

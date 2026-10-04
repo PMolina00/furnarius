@@ -29,6 +29,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         name: "server_ports",
         sql: include_str!("../../migrations/0002_server_ports.sql"),
     },
+    Migration {
+        version: 3,
+        name: "server_exit_code",
+        sql: include_str!("../../migrations/0003_server_exit_code.sql"),
+    },
 ];
 
 /// A row of `schema_migrations`.

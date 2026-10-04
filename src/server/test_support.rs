@@ -120,6 +120,24 @@ pub(crate) fn run_test_in_child(
     output
 }
 
+/// Inserts a server row with the given container id and status; the primary port is made unique per row.
+pub(crate) async fn insert_server_row(
+    db: &DbPool,
+    uuid: &str,
+    container_id: Option<&str>,
+    status: &str,
+) {
+    sqlx::query(
+        "INSERT INTO servers (uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares,          created_at, updated_at) VALUES (?, 'Test', 'valheim', ?, ?, 20000 + (SELECT COUNT(*) FROM servers),          2048, 1024, 'created', 'created')",
+    )
+    .bind(uuid)
+    .bind(container_id)
+    .bind(status)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
 /// Sends one request through a fresh `create_router` and returns the whole response, headers included.
 pub(crate) async fn send_raw(state: &Arc<AppState>, method: Method, uri: &str) -> Response<Body> {
     let request = Request::builder()

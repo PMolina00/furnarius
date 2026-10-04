@@ -59,6 +59,7 @@
 * 📥 **Auto-pull de imágenes:** si la imagen de la plantilla no existe localmente, se descarga del registro (GHCR, Docker Hub) antes de crear el contenedor.
 * 📊 **Límites de recursos estrictos:** cada contenedor se crea con límite duro de RAM y `cpu_shares`.
 * ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat (detección de conexiones caídas en ambos extremos) y reconexión automática; si el servidor se detiene, la consola lo indica y ofrece reconectar. *El envío de comandos al contenedor está en desarrollo.*
+* 🔄 **Estado sincronizado con Docker en tiempo real** mediante su flujo de eventos (sin *polling*): si un contenedor se cae, se reinicia o lo detienes fuera de Hornero, el panel lo refleja; se guarda el código de salida y un fallo se muestra como «Error (código N)».
 * 📦 **Motor de plantillas agnóstico:** cada juego se define en un YAML dentro de `templates/`, sin recompilar el núcleo.
 * 🖥️ **Panel web moderno:** tema oscuro, navegación lateral, estados claros, filtros y vista móvil.
 
@@ -78,7 +79,7 @@ hornero/
 │   ├── docker/                   # Ciclo de vida de contenedores con Bollard
 │   ├── error.rs                  # Errores tipados (thiserror)
 │   ├── server/                   # Router Axum y servido de la SPA embebida
-│   ├── servers/                  # Endpoints de instancias de juego
+│   ├── servers/                  # Endpoints de instancias de juego y sincronización de estado con Docker
 │   ├── templates/                # Carga y resolución de plantillas YAML
 │   └── ws/                       # Consola en vivo por WebSocket
 ├── ui/                           # Frontend SPA en Preact
@@ -424,7 +425,7 @@ flowchart LR
 - [ ] Vista de detalle por servidor (`/servidores/:uuid`) con la consola como pestaña.
 - [ ] Asistente de despliegue en tres pasos (juego → recursos → revisión).
 - [x] Mapear todos los puertos de la plantilla (por ejemplo, Valheim usa 2456 y 2457).
-- [ ] Exponer `exit_code` para distinguir "detenido" de "error".
+- [x] Exponer `exit_code` para distinguir "detenido" de "error".
 - [ ] Editar los recursos de un servidor existente.
 
 ### 🚀 v0.4 — Instalación y releases

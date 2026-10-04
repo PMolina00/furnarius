@@ -249,9 +249,12 @@ mod tests {
                 "missing table {table}: {tables:?}"
             );
         }
-        assert_eq!(applied_versions(&pool).await, vec![1, 2]);
+        assert_eq!(applied_versions(&pool).await, vec![1, 2, 3]);
         let names: Vec<String> = applied_rows(&pool).await.into_iter().map(|r| r.1).collect();
-        assert_eq!(names, vec!["initial_schema", "server_ports"]);
+        assert_eq!(
+            names,
+            vec!["initial_schema", "server_ports", "server_exit_code"]
+        );
     }
 
     /// Databases created before schema versioning must be adopted as they are, keeping every row.
@@ -268,7 +271,44 @@ mod tests {
         assert_eq!(user_rows(&pool).await, users_before);
         assert_eq!(server_rows(&pool).await, servers_before);
         assert!(table_names(&pool).await.iter().any(|t| t == "server_ports"));
-        assert_eq!(applied_versions(&pool).await, vec![1, 2]);
+        assert_eq!(applied_versions(&pool).await, vec![1, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn fresh_database_has_a_nullable_exit_code_column() {
+        let pool = init_db("sqlite::memory:").await.unwrap();
+
+        // PRAGMA table_info columns: name at 1, `notnull` flag at 3.
+        let columns: Vec<(String, i64)> =
+            sqlx::query_as("SELECT name, \"notnull\" FROM pragma_table_info('servers')")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+
+        assert!(
+            columns.contains(&("exit_code".to_owned(), 0)),
+            "{columns:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn exit_code_migration_keeps_existing_servers_and_leaves_the_code_empty() {
+        let pool = connect("sqlite::memory:").await.unwrap();
+        apply_migrations(&pool, &migrations::MIGRATIONS[..2])
+            .await
+            .unwrap();
+        insert_server_row(&pool, "before", 25565).await;
+        let servers_before = server_rows(&pool).await;
+
+        run_migrations(&pool).await.unwrap();
+
+        assert_eq!(server_rows(&pool).await, servers_before);
+        let exit_codes: Vec<Option<i64>> = sqlx::query_scalar("SELECT exit_code FROM servers")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(exit_codes, vec![None]);
+        assert_eq!(applied_versions(&pool).await, vec![1, 2, 3]);
     }
 
     #[tokio::test]
@@ -334,10 +374,10 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(crlf_rows, 2);
+        assert_eq!(crlf_rows, 3);
 
         run_migrations(&pool).await.unwrap();
-        assert_eq!(applied_versions(&pool).await, vec![1, 2]);
+        assert_eq!(applied_versions(&pool).await, vec![1, 2, 3]);
     }
 
     #[tokio::test]

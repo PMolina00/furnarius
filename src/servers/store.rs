@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use crate::db::DbPool;
 use crate::error::AppError;
 use crate::servers::ports::{PortProtocol, PublishedPort};
+use crate::servers::status::{ExitCodeUpdate, StatusChange};
 
 /// Values of a new `servers` row; the status starts as `created`.
 pub struct NewServer<'a> {
@@ -109,6 +110,51 @@ pub async fn load_published_ports(
         .ok_or_else(|| AppError::Internal("Stored port mapping is invalid".into()))
 }
 
+/// Container ids of every server that has one (reconciliation input).
+pub async fn container_ids(db: &DbPool) -> Result<Vec<String>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT container_id FROM servers WHERE container_id IS NOT NULL ORDER BY id",
+    )
+    .fetch_all(db)
+    .await?)
+}
+
+/// Applies a status change to the server owning `container_id`; returns whether a row changed. Containers not
+/// managed by Hornero and unchanged values are no-ops, so `updated_at` only moves on real changes.
+pub async fn apply_status_change(
+    db: &DbPool,
+    container_id: &str,
+    change: StatusChange,
+    now: &str,
+) -> Result<bool, AppError> {
+    let status = change.status.as_str();
+    let result = match change.exit_code {
+        ExitCodeUpdate::Keep => {
+            sqlx::query(
+                "UPDATE servers SET status = ?1, updated_at = ?2 WHERE container_id = ?3 AND status IS NOT ?1",
+            )
+            .bind(status)
+            .bind(now)
+            .bind(container_id)
+            .execute(db)
+            .await?
+        }
+        ExitCodeUpdate::Set(exit_code) => {
+            sqlx::query(
+                "UPDATE servers SET status = ?1, exit_code = ?2, updated_at = ?3 \
+                 WHERE container_id = ?4 AND (status IS NOT ?1 OR exit_code IS NOT ?2)",
+            )
+            .bind(status)
+            .bind(exit_code)
+            .bind(now)
+            .bind(container_id)
+            .execute(db)
+            .await?
+        }
+    };
+    Ok(result.rows_affected() > 0)
+}
+
 /// Host ports already claimed: every published port plus the primary port of servers created before mappings
 /// were stored (their protocol is unknown).
 async fn used_host_ports<'e, E>(executor: E) -> Result<BTreeSet<u16>, AppError>
@@ -149,7 +195,9 @@ fn ensure_host_ports_free(
 mod tests {
     use super::*;
     use crate::db::init_db;
+    use crate::server::test_support::insert_server_row;
     use crate::servers::ports::PortProtocol::{Tcp, Udp};
+    use crate::servers::status::ServerStatus;
 
     type ServerRow = (
         i64,
@@ -320,6 +368,111 @@ mod tests {
         assert!(ensure_host_ports_available(&db, &[pp(25566, 25565, Tcp)])
             .await
             .is_ok());
+    }
+
+    type StoredStatus = (String, Option<i64>, String);
+
+    async fn stored_status(db: &DbPool, container_id: &str) -> StoredStatus {
+        sqlx::query_as("SELECT status, exit_code, updated_at FROM servers WHERE container_id = ?")
+            .bind(container_id)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    fn stopped_with(code: i64) -> StatusChange {
+        StatusChange {
+            status: ServerStatus::Stopped,
+            exit_code: ExitCodeUpdate::Set(Some(code)),
+        }
+    }
+
+    #[tokio::test]
+    async fn container_ids_come_in_row_order_without_servers_lacking_a_container() {
+        let db = init_db("sqlite::memory:").await.unwrap();
+        insert_server_row(&db, "u-1", Some("c-2"), "created").await;
+        insert_server_row(&db, "u-2", None, "created").await;
+        insert_server_row(&db, "u-3", Some("c-1"), "created").await;
+
+        assert_eq!(container_ids(&db).await.unwrap(), vec!["c-2", "c-1"]);
+    }
+
+    #[tokio::test]
+    async fn status_change_updates_status_exit_code_and_timestamp() {
+        let db = init_db("sqlite::memory:").await.unwrap();
+        insert_server_row(&db, "u-1", Some("c-1"), "running").await;
+
+        let changed = apply_status_change(&db, "c-1", stopped_with(1), "t1")
+            .await
+            .unwrap();
+
+        assert!(changed);
+        assert_eq!(
+            stored_status(&db, "c-1").await,
+            ("stopped".to_owned(), Some(1), "t1".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn unchanged_status_change_is_a_no_op_and_keeps_the_timestamp() {
+        let db = init_db("sqlite::memory:").await.unwrap();
+        insert_server_row(&db, "u-1", Some("c-1"), "running").await;
+        apply_status_change(&db, "c-1", stopped_with(1), "t1")
+            .await
+            .unwrap();
+
+        let repeated = apply_status_change(&db, "c-1", stopped_with(1), "t2")
+            .await
+            .unwrap();
+        let keep_same_status = StatusChange {
+            status: ServerStatus::Stopped,
+            exit_code: ExitCodeUpdate::Keep,
+        };
+        let repeated_keep = apply_status_change(&db, "c-1", keep_same_status, "t3")
+            .await
+            .unwrap();
+
+        assert!(!repeated);
+        assert!(!repeated_keep);
+        assert_eq!(stored_status(&db, "c-1").await.2, "t1");
+    }
+
+    #[tokio::test]
+    async fn keep_preserves_the_stored_exit_code() {
+        let db = init_db("sqlite::memory:").await.unwrap();
+        insert_server_row(&db, "u-1", Some("c-1"), "running").await;
+        apply_status_change(&db, "c-1", stopped_with(1), "t1")
+            .await
+            .unwrap();
+
+        let missing = StatusChange {
+            status: ServerStatus::Missing,
+            exit_code: ExitCodeUpdate::Keep,
+        };
+        assert!(apply_status_change(&db, "c-1", missing, "t2")
+            .await
+            .unwrap());
+
+        assert_eq!(
+            stored_status(&db, "c-1").await,
+            ("missing".to_owned(), Some(1), "t2".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn status_change_for_an_unknown_container_touches_nothing() {
+        let db = init_db("sqlite::memory:").await.unwrap();
+        insert_server_row(&db, "u-1", Some("c-1"), "running").await;
+
+        let changed = apply_status_change(&db, "other", stopped_with(1), "t1")
+            .await
+            .unwrap();
+
+        assert!(!changed);
+        assert_eq!(
+            stored_status(&db, "c-1").await,
+            ("running".to_owned(), None, "created".to_owned())
+        );
     }
 
     #[tokio::test]

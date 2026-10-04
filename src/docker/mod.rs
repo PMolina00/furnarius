@@ -3,8 +3,8 @@ use bollard::container::{
     RemoveContainerOptions, RestartContainerOptions, StartContainerOptions, StopContainerOptions,
 };
 use bollard::image::CreateImageOptions;
-use bollard::models::{CreateImageInfo, PortBinding, PortMap};
-use bollard::system::Version;
+use bollard::models::{CreateImageInfo, EventMessage, PortBinding, PortMap};
+use bollard::system::{EventsOptions, Version};
 use bollard::Docker;
 use futures_util::{Stream, StreamExt};
 use std::collections::HashMap;
@@ -13,6 +13,7 @@ use tracing::info;
 
 use crate::error::AppError;
 use crate::servers::ports::PublishedPort;
+use crate::servers::status::FOLLOWED_EVENTS;
 
 mod hardening;
 mod image_ref;
@@ -318,6 +319,22 @@ impl DockerManager {
             started_at: state.started_at,
             finished_at: state.finished_at,
         })
+    }
+
+    /// Container events since `since_unix_secs` (replayed by Docker, then live), limited to the events that can
+    /// change a server's status. The stream ends or fails when the connection to Docker drops.
+    pub fn container_events(
+        &self,
+        since_unix_secs: i64,
+    ) -> impl Stream<Item = Result<EventMessage, bollard::errors::Error>> {
+        self.client.events(Some(EventsOptions::<&str> {
+            since: Some(since_unix_secs.to_string()),
+            until: None,
+            filters: HashMap::from([
+                ("type", vec!["container"]),
+                ("event", FOLLOWED_EVENTS.to_vec()),
+            ]),
+        }))
     }
 
     /// Streams real-time stdout/stderr log output from a container.

@@ -12,6 +12,7 @@ use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::lifecycle::{persist_or_discard, remove_container_if_present};
 use crate::servers::model::{CreateServerRequest, GameServer, GameServerDetailed};
+use crate::servers::status::ServerStatus;
 use crate::servers::{ports, store, validation};
 
 /// Handler for POST /api/servers - Deploys a new game server container
@@ -94,7 +95,8 @@ pub async fn create_server_handler(
         name: validated.name,
         template_id: payload.template_id,
         container_id: Some(container_id),
-        status: "created".to_string(),
+        status: ServerStatus::Created.as_str().to_string(),
+        exit_code: None,
         port: port_plan.primary_host_port,
         ports: port_plan.bindings,
         memory_mb: validated.memory_mb,
@@ -120,7 +122,7 @@ pub async fn list_servers_handler(
 ) -> Result<Json<Vec<GameServerDetailed>>, AppError> {
     user.require(Permission::ViewServers)?;
 
-    let rows = sqlx::query("SELECT id, uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares, environment, created_at, updated_at FROM servers ORDER BY id DESC")
+    let rows = sqlx::query("SELECT id, uuid, name, template_id, container_id, status, exit_code, port, memory_mb, cpu_shares, environment, created_at, updated_at FROM servers ORDER BY id DESC")
         .fetch_all(&state.db)
         .await?;
 
@@ -157,6 +159,7 @@ pub async fn list_servers_handler(
             template_id,
             container_id,
             status: r.get("status"),
+            exit_code: r.get("exit_code"),
             port: r.get::<i64, _>("port") as u16,
             ports,
             memory_mb: r.get::<i64, _>("memory_mb") as u64,
@@ -186,7 +189,7 @@ pub async fn get_server_handler(
 ) -> Result<Json<GameServerDetailed>, AppError> {
     user.require(Permission::ViewServers)?;
 
-    let r = sqlx::query("SELECT id, uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares, environment, created_at, updated_at FROM servers WHERE uuid = ?")
+    let r = sqlx::query("SELECT id, uuid, name, template_id, container_id, status, exit_code, port, memory_mb, cpu_shares, environment, created_at, updated_at FROM servers WHERE uuid = ?")
         .bind(&uuid)
         .fetch_optional(&state.db)
         .await?
@@ -222,6 +225,7 @@ pub async fn get_server_handler(
         template_id,
         container_id,
         status: r.get("status"),
+        exit_code: r.get("exit_code"),
         port: r.get::<i64, _>("port") as u16,
         ports,
         memory_mb: r.get::<i64, _>("memory_mb") as u64,
@@ -260,7 +264,8 @@ pub async fn start_server_handler(
     state.docker.start_container(&cid).await?;
 
     let now = Utc::now().to_rfc3339();
-    sqlx::query("UPDATE servers SET status = 'running', updated_at = ? WHERE uuid = ?")
+    sqlx::query("UPDATE servers SET status = ?, updated_at = ? WHERE uuid = ?")
+        .bind(ServerStatus::Running.as_str())
         .bind(&now)
         .bind(&uuid)
         .execute(&state.db)
@@ -289,7 +294,8 @@ pub async fn stop_server_handler(
     state.docker.stop_container(&cid, 15).await?;
 
     let now = Utc::now().to_rfc3339();
-    sqlx::query("UPDATE servers SET status = 'stopped', updated_at = ? WHERE uuid = ?")
+    sqlx::query("UPDATE servers SET status = ?, updated_at = ? WHERE uuid = ?")
+        .bind(ServerStatus::Stopped.as_str())
         .bind(&now)
         .bind(&uuid)
         .execute(&state.db)
@@ -318,7 +324,8 @@ pub async fn restart_server_handler(
     state.docker.restart_container(&cid, 15).await?;
 
     let now = Utc::now().to_rfc3339();
-    sqlx::query("UPDATE servers SET status = 'running', updated_at = ? WHERE uuid = ?")
+    sqlx::query("UPDATE servers SET status = ?, updated_at = ? WHERE uuid = ?")
+        .bind(ServerStatus::Running.as_str())
         .bind(&now)
         .bind(&uuid)
         .execute(&state.db)

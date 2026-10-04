@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesStatusFilter, resolveServerStatus } from './serverStatus';
+import { exitedStatusView, matchesStatusFilter, resolveServerStatus } from './serverStatus';
 
 describe('resolveServerStatus', () => {
   it('reports running containers as online', () => {
@@ -30,6 +30,32 @@ describe('resolveServerStatus', () => {
 
   it('marks restarting containers as busy', () => {
     expect(resolveServerStatus({ running: false, docker_status: 'restarting' }).busy).toBe(true);
+  });
+});
+
+describe('exitedStatusView', () => {
+  it('shows a normal stop when there is no exit code or it is zero', () => {
+    const stopped = { tone: 'idle', label: 'Detenido', busy: false };
+    expect(exitedStatusView(null)).toEqual(stopped);
+    expect(exitedStatusView(undefined)).toEqual(stopped);
+    expect(exitedStatusView(0)).toEqual(stopped);
+  });
+
+  it('shows the signals Docker uses to stop a container as a stop with the code', () => {
+    expect(exitedStatusView(143)).toEqual({ tone: 'idle', label: 'Detenido (código 143)', busy: false });
+  });
+
+  it('shows any other code as an error with the code', () => {
+    expect(exitedStatusView(1)).toEqual({ tone: 'err', label: 'Error (código 1)', busy: false });
+  });
+
+  it('is used for exited containers when the server carries an exit code', () => {
+    expect(resolveServerStatus({ running: false, docker_status: 'exited', exit_code: 2 })).toEqual({
+      tone: 'err',
+      label: 'Error (código 2)',
+      busy: false,
+    });
+    expect(resolveServerStatus({ running: false, docker_status: 'exited' }).label).toBe('Detenido');
   });
 });
 

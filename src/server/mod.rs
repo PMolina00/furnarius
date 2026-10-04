@@ -205,6 +205,8 @@ mod login_tests;
 #[cfg(test)]
 mod port_tests;
 #[cfg(test)]
+mod status_tests;
+#[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
