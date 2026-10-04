@@ -197,6 +197,8 @@ mod authz_tests;
 #[cfg(test)]
 mod console_ticket_tests;
 #[cfg(test)]
+mod delete_tests;
+#[cfg(test)]
 mod headers_tests;
 #[cfg(test)]
 mod login_tests;

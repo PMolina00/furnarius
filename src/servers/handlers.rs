@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::auth::{AuthUser, Permission};
 use crate::error::AppError;
 use crate::server::AppState;
+use crate::servers::lifecycle::{persist_or_discard, remove_container_if_present};
 use crate::servers::model::{CreateServerRequest, GameServer, GameServerDetailed};
 use crate::servers::{ports, store, validation};
 
@@ -61,23 +62,27 @@ pub async fn create_server_handler(
         .unwrap_or_else(|_| serde_json::Value::Object(serde_json::Map::new()));
     let env_str = env_json.to_string();
 
-    // 5. Persist the server and its port mappings in SQLite. A conflict found inside this transaction leaves the
-    //    container created above behind until orphaned containers are cleaned up; the pre-check before Docker
-    //    makes that a race-only case between concurrent deploys.
-    let row_id = store::insert_server(
-        &state.db,
-        &store::NewServer {
-            uuid: &server_uuid,
-            name: &validated.name,
-            template_id: &payload.template_id,
-            container_id: &container_id,
-            port: port_plan.primary_host_port,
-            memory_mb: validated.memory_mb,
-            cpu_shares: validated.cpu_shares,
-            environment: &env_str,
-            created_at: &now,
-        },
-        &port_plan.bindings,
+    // 5. Persist the server and its port mappings in SQLite. If saving fails (for example a concurrent deploy
+    //    claimed one of the host ports inside the transaction), the container created above is removed so it
+    //    cannot hold the ports.
+    let row_id = persist_or_discard(
+        &container_id,
+        store::insert_server(
+            &state.db,
+            &store::NewServer {
+                uuid: &server_uuid,
+                name: &validated.name,
+                template_id: &payload.template_id,
+                container_id: &container_id,
+                port: port_plan.primary_host_port,
+                memory_mb: validated.memory_mb,
+                cpu_shares: validated.cpu_shares,
+                environment: &env_str,
+                created_at: &now,
+            },
+            &port_plan.bindings,
+        ),
+        || state.docker.remove_container(&container_id),
     )
     .await?;
 
@@ -338,7 +343,8 @@ pub async fn delete_server_handler(
             .ok_or_else(|| AppError::NotFound(format!("Server '{uuid}' not found")))?;
 
     if let Some(cid) = container_id {
-        let _ = state.docker.remove_container(&cid).await;
+        // The row (and with it the port reservation) is only dropped once the container no longer holds the ports.
+        remove_container_if_present(&state.docker, &cid).await?;
     }
 
     sqlx::query("DELETE FROM servers WHERE uuid = ?")

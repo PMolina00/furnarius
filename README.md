@@ -221,9 +221,13 @@ security:
   extra_capabilities: []        # Opcional: NET_BIND_SERVICE, AUDIT_WRITE o SYS_CHROOT
 ```
 
+**Imágenes.** La imagen puede incluir registro con puerto (`registro:5000/equipo/juego:1.2`) y fijarse por *digest* (`imagen@sha256:…`). La descarga de una imagen tiene un límite de 15 minutos.
+
 **Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`. Un puerto del host no puede usarlo otro servidor: el despliegue se rechaza con HTTP 409, sea cual sea el protocolo.
 
 **Aislamiento.** Cada contenedor se crea sin modo privilegiado, sin red ni PID del host y sin montar el socket de Docker; se eliminan todas las *capabilities* salvo `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID` y `SETUID` (las imágenes arrancan como root para ajustar los permisos de sus datos; la de Minecraft pasa después a un usuario sin privilegios, mientras que la de Valheim sigue como root dentro del contenedor, sujeta a estas mismas restricciones), se activa `no-new-privileges` y se limita el número de procesos con `resources.pids_limit`. Una plantilla solo puede pedir `NET_BIND_SERVICE`, `AUDIT_WRITE` o `SYS_CHROOT` en `security.extra_capabilities`; cualquier otro valor invalida la plantilla. Los contenedores creados con versiones anteriores no cambian hasta volver a desplegarlos.
+
+**Borrado.** Al borrar un servidor, si Docker no puede eliminar el contenedor, el servidor no se borra y se muestra el error (reintenta cuando Docker responda). Si falla el guardado de un servidor recién desplegado, su contenedor se elimina para no dejar puertos ocupados.
 
 ---
 

@@ -2,19 +2,59 @@ use bollard::container::{
     Config, CreateContainerOptions, InspectContainerOptions, LogOutput, LogsOptions,
     RemoveContainerOptions, RestartContainerOptions, StartContainerOptions, StopContainerOptions,
 };
-use bollard::models::{PortBinding, PortMap};
+use bollard::image::CreateImageOptions;
+use bollard::models::{CreateImageInfo, PortBinding, PortMap};
 use bollard::system::Version;
 use bollard::Docker;
-use futures_util::Stream;
+use futures_util::{Stream, StreamExt};
 use std::collections::HashMap;
+use std::time::Duration;
 use tracing::info;
 
 use crate::error::AppError;
 use crate::servers::ports::PublishedPort;
 
 mod hardening;
+mod image_ref;
 
 pub use hardening::ContainerHardening;
+use image_ref::{parse_image_reference, ImageReference};
+
+/// Upper bound for pulling one image (large game images on slow links can take minutes; a stalled registry
+/// must not hold the deploy request forever).
+pub(crate) const IMAGE_PULL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
+/// Whether an error means the Docker object (container or image) does not exist.
+pub(crate) fn is_not_found(err: &AppError) -> bool {
+    matches!(
+        err,
+        AppError::Docker(bollard::errors::Error::DockerResponseServerError {
+            status_code: 404,
+            ..
+        })
+    )
+}
+
+/// Consumes a pull progress stream, failing on the first error or when `timeout` elapses. Bollard's own client
+/// timeout only covers the response headers, not the streamed body.
+pub(crate) async fn drain_pull<S>(stream: S, timeout: Duration, image: &str) -> Result<(), AppError>
+where
+    S: Stream<Item = Result<CreateImageInfo, bollard::errors::Error>>,
+{
+    let drain = async {
+        let mut stream = std::pin::pin!(stream);
+        while let Some(progress) = stream.next().await {
+            progress?;
+        }
+        Ok::<(), AppError>(())
+    };
+    tokio::time::timeout(timeout, drain).await.map_err(|_| {
+        AppError::GatewayTimeout(format!(
+            "Pulling image '{image}' took longer than {} minutes",
+            timeout.as_secs() / 60
+        ))
+    })?
+}
 
 /// Docker `ExposedPorts` and `HostConfig.PortBindings`: each container port (`"{container}/{proto}"`) is
 /// forwarded from its host port on every IPv4 interface.
@@ -102,31 +142,35 @@ impl DockerManager {
         &self.client
     }
 
-    /// Ensures a Docker image is present locally; pulls from registry if missing.
-    pub async fn ensure_image_exists(&self, image: &str) -> Result<(), AppError> {
-        if self.client.inspect_image(image).await.is_ok() {
-            info!(image = %image, "Docker image is already cached locally");
-            return Ok(());
+    /// Ensures a Docker image is present locally; pulls from registry if missing. Only a "not found" answer
+    /// triggers a pull: any other error (engine down, permissions) is reported as it is.
+    async fn ensure_image_exists(
+        &self,
+        image: &str,
+        reference: &ImageReference,
+    ) -> Result<(), AppError> {
+        match self.client.inspect_image(image).await {
+            Ok(_) => {
+                info!(image = %image, "Docker image is already cached locally");
+                return Ok(());
+            }
+            Err(err) => {
+                let err = AppError::from(err);
+                if !is_not_found(&err) {
+                    return Err(err);
+                }
+            }
         }
 
         info!(image = %image, "Image not found locally. Pulling from container registry...");
 
-        let (from_image, tag) = if let Some((repo, tag)) = image.rsplit_once(':') {
-            (repo, tag)
-        } else {
-            (image, "latest")
-        };
-
-        let options = Some(bollard::image::CreateImageOptions {
-            from_image,
-            tag,
+        let options = CreateImageOptions {
+            from_image: reference.repository.as_str(),
+            tag: reference.version.as_api_tag(),
             ..Default::default()
-        });
-
-        let mut stream = self.client.create_image(options, None, None);
-        while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
-            chunk?;
-        }
+        };
+        let stream = self.client.create_image(Some(options), None, None);
+        drain_pull(stream, IMAGE_PULL_TIMEOUT, image).await?;
 
         info!(image = %image, "Docker image successfully pulled and verified");
         Ok(())
@@ -138,11 +182,14 @@ impl DockerManager {
         &self,
         config: ContainerDeployConfig<'_>,
     ) -> Result<String, AppError> {
-        // Fail before any Docker side effect (e.g. a multi-GB image pull) if the limit cannot be represented.
+        // Fail before any Docker side effect (e.g. a multi-GB image pull) if the limit or the image reference
+        // cannot be used.
         let memory_bytes = memory_mb_to_bytes(config.memory_mb)?;
+        let image_reference = parse_image_reference(config.image)?;
 
         // Ensure image exists locally or pull it from the registry
-        self.ensure_image_exists(config.image).await?;
+        self.ensure_image_exists(config.image, &image_reference)
+            .await?;
 
         let (exposed_ports, port_bindings) = port_config(config.ports);
 
@@ -345,6 +392,8 @@ impl DockerManager {
 mod tests {
     use super::*;
     use crate::servers::ports::PortProtocol;
+    use bollard::errors::Error as BollardError;
+    use futures_util::stream;
     use std::collections::BTreeSet;
 
     const HOST_MEMORY_ERROR: &str = "Could not determine the Docker host's total memory";
@@ -481,5 +530,96 @@ mod tests {
         let (exposed, bindings) = port_config(&[]);
         assert!(exposed.is_empty());
         assert!(bindings.is_empty());
+    }
+
+    // ---------- Image pulls and not-found detection ----------
+
+    #[tokio::test]
+    async fn drain_pull_accepts_finished_and_empty_streams() {
+        let progress = stream::iter([
+            Ok(CreateImageInfo::default()),
+            Ok(CreateImageInfo::default()),
+        ]);
+        assert!(drain_pull(progress, Duration::from_secs(5), "img")
+            .await
+            .is_ok());
+
+        let empty = stream::iter(Vec::<Result<CreateImageInfo, BollardError>>::new());
+        assert!(drain_pull(empty, Duration::from_secs(5), "img")
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn drain_pull_fails_on_the_first_stream_error() {
+        let progress = stream::iter([
+            Ok(CreateImageInfo::default()),
+            Err(BollardError::DockerStreamError {
+                error: "denied".into(),
+            }),
+        ]);
+        let result = drain_pull(progress, Duration::from_secs(5), "img").await;
+        assert!(matches!(result, Err(AppError::Docker(_))), "{result:?}");
+    }
+
+    // Regression: a stalled registry used to keep the deploy request open forever.
+    #[tokio::test]
+    async fn drain_pull_times_out_on_a_stalled_stream() {
+        let stalled = stream::pending::<Result<CreateImageInfo, BollardError>>();
+        let outcome = tokio::time::timeout(
+            Duration::from_secs(5),
+            drain_pull(stalled, Duration::from_millis(20), "game:1"),
+        )
+        .await;
+        let result = outcome.unwrap();
+        assert!(
+            matches!(result, Err(AppError::GatewayTimeout(ref m)) if m.contains("game:1")),
+            "{result:?}"
+        );
+    }
+
+    #[test]
+    fn is_not_found_only_matches_a_404_from_docker() {
+        let server_error = |status_code| {
+            AppError::Docker(BollardError::DockerResponseServerError {
+                status_code,
+                message: "x".into(),
+            })
+        };
+        assert!(is_not_found(&server_error(404)));
+        assert!(!is_not_found(&server_error(409)));
+        assert!(!is_not_found(&server_error(500)));
+        assert!(!is_not_found(&AppError::Docker(
+            BollardError::RequestTimeoutError
+        )));
+        assert!(!is_not_found(&AppError::Docker(
+            std::io::Error::other("x").into()
+        )));
+        assert!(!is_not_found(&AppError::NotFound("x".into())));
+    }
+
+    // The test client answers every request with a Docker error, so a BadRequest proves the reference was
+    // checked before any Docker call.
+    #[tokio::test]
+    async fn invalid_image_is_rejected_before_docker_is_contacted() {
+        let docker = DockerManager::unreachable_for_tests().unwrap();
+        let env_vars = HashMap::new();
+        let result = docker
+            .create_game_container(ContainerDeployConfig {
+                name: "hornero-test",
+                image: "Not A Valid Image",
+                ports: &[],
+                env_vars: &env_vars,
+                memory_mb: 512,
+                cpu_shares: 1024,
+                is_emulated: false,
+                tso_weakened: false,
+                hardening: ContainerHardening {
+                    extra_capabilities: &[],
+                    pids_limit: Default::default(),
+                },
+            })
+            .await;
+        assert!(matches!(result, Err(AppError::BadRequest(_))), "{result:?}");
     }
 }

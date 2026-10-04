@@ -38,6 +38,9 @@ pub enum AppError {
         retry_after_secs: Option<u64>,
     },
 
+    #[error("Timeout: {0}")]
+    GatewayTimeout(String),
+
     #[error("Template parsing error: {0}")]
     Template(#[from] serde_yaml::Error),
 
@@ -70,6 +73,7 @@ impl AppError {
             AppError::Conflict(_) => StatusCode::CONFLICT,
             AppError::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             AppError::Docker(_) => StatusCode::BAD_GATEWAY,
+            AppError::GatewayTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
             AppError::UnsupportedArch(_) => StatusCode::NOT_IMPLEMENTED,
             AppError::Database(_)
             | AppError::Io(_)
@@ -103,6 +107,8 @@ impl AppError {
             | AppError::NotFound(msg)
             | AppError::BadRequest(msg)
             | AppError::Conflict(msg)
+            // Not in the generic 5xx list: the message names the image and the limit, no internal detail.
+            | AppError::GatewayTimeout(msg)
             | AppError::UnsupportedArch(msg) => msg.clone(),
             AppError::TooManyRequests { message, .. } => message.clone(),
             AppError::Jwt(err) => format!("Invalid token: {err}"),
@@ -174,6 +180,13 @@ mod tests {
     async fn conflict_maps_to_409_with_standard_body() {
         let (status, body) = status_and_body(AppError::Conflict("x".into())).await;
         assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(body, serde_json::json!({ "success": false, "error": "x" }));
+    }
+
+    #[tokio::test]
+    async fn gateway_timeout_maps_to_504_and_keeps_its_message() {
+        let (status, body) = status_and_body(AppError::GatewayTimeout("x".into())).await;
+        assert_eq!(status, StatusCode::GATEWAY_TIMEOUT);
         assert_eq!(body, serde_json::json!({ "success": false, "error": "x" }));
     }
 
