@@ -36,9 +36,18 @@ jobs:
           retention-days: 1
 
   rust:
-    name: Rust · fmt, clippy and tests
+    name: Rust · fmt, clippy and tests (${{ matrix.arch }})
     needs: ui
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          # Hornero targets aarch64 hosts (Oracle Ampere, Raspberry Pi), so the suite also runs natively on ARM.
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       # rust-embed needs ui/dist at compile time.
