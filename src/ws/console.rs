@@ -8,6 +8,9 @@
 //!   reconnect on its own; `1011` ("Log stream failed") means a transient error and the client may retry.
 //! - Close code `4003` ("Console permission revoked") means the user lost the console permission; the client must
 //!   not reconnect.
+//! - Close code `1009` ("Message too big") means the client sent a frame larger than `MAX_CLIENT_MESSAGE_BYTES`;
+//!   the client must not reconnect on its own. Frames larger than `MAX_CLIENT_FRAME_BYTES` are refused by the
+//!   transport before the session sees them, so for those the connection is dropped without a close frame.
 //! - Each client text or binary frame is one command line for the container's stdin (see `ws::input`). A command
 //!   that is not delivered is answered with a text frame `{"type":"input_error","code":"<code>"}` where the code is
 //!   `too_long`, `invalid_characters`, `not_enabled` or `unavailable`; the session stays open. Any client frame
@@ -21,7 +24,7 @@ use std::time::Duration;
 use tokio::time::{interval, MissedTickBehavior};
 use tracing::{debug, warn};
 
-use crate::ws::input::{parse_console_input, ConsoleInput, InputFailure};
+use crate::ws::input::{parse_console_input, ConsoleInput, InputFailure, MAX_CLIENT_MESSAGE_BYTES};
 
 /// How often the server pings the client and sends a heartbeat control frame.
 pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
@@ -31,6 +34,8 @@ pub const MAX_MISSED_HEARTBEATS: u32 = 2;
 pub const CLOSE_OUTPUT_ENDED: u16 = 4001;
 /// Close code sent when the user no longer holds the console permission.
 pub const CLOSE_PERMISSION_REVOKED: u16 = 4003;
+/// Close code sent when a client frame exceeds the application limit (RFC 6455 "Message Too Big").
+pub const CLOSE_MESSAGE_TOO_BIG: u16 = 1009;
 const CLOSE_LOG_STREAM_FAILED: u16 = 1011;
 /// Text control frame sent with every ping so the browser can detect a dead server.
 pub const HEARTBEAT_FRAME: &str = r#"{"type":"heartbeat"}"#;
@@ -78,6 +83,7 @@ pub enum SessionEnd {
     ClientError,
     Forbidden,
     HeartbeatTimeout,
+    MessageTooBig,
     OutputEnded,
     OutputFailed,
     SendFailed,
@@ -167,6 +173,10 @@ where
                 Some(Ok(message)) => {
                     heartbeat.on_client_activity();
                     let Some(frame) = command_frame(&message) else { continue };
+                    if frame.len() > MAX_CLIENT_MESSAGE_BYTES {
+                        send_close(sender, CLOSE_MESSAGE_TOO_BIG, "Message too big").await;
+                        return SessionEnd::MessageTooBig;
+                    }
                     // Contents are deliberately not logged: console input can carry secrets.
                     let refusal = match parse_console_input(frame) {
                         Err(rejection) => Some(rejection.code()),
@@ -214,7 +224,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ws::input::MAX_CONSOLE_COMMAND_BYTES;
+    use crate::ws::input::{MAX_CLIENT_MESSAGE_BYTES, MAX_CONSOLE_COMMAND_BYTES};
     use futures_util::stream::{iter, pending, unfold};
     use std::collections::VecDeque;
     use std::io;
@@ -497,6 +507,55 @@ mod tests {
         assert!(
             matches!(sent.as_slice(), [Message::Text(t)] if t.as_str() == input_error_text("too_long"))
         );
+    }
+
+    /// Regression: an oversized frame used to end the session without a close frame, so the client saw 1006.
+    #[tokio::test]
+    async fn oversized_text_frame_closes_with_1009() {
+        let mut input = FakeInput::default();
+        let frame = Message::Text("a".repeat(MAX_CLIENT_MESSAGE_BYTES + 1).into());
+        let (end, sent) = run_commands(vec![frame], &mut input).await;
+        assert_eq!(end, SessionEnd::MessageTooBig);
+        assert!(input.lines.is_empty());
+        assert_eq!(sent.len(), 1);
+        assert_close(&sent[0], 1009, "Message too big");
+    }
+
+    #[tokio::test]
+    async fn oversized_binary_frame_closes_with_1009() {
+        let mut input = FakeInput::default();
+        let frame = Message::Binary(vec![b'a'; MAX_CLIENT_MESSAGE_BYTES + 1].into());
+        let (end, sent) = run_commands(vec![frame], &mut input).await;
+        assert_eq!(end, SessionEnd::MessageTooBig);
+        assert!(input.lines.is_empty());
+        assert_close(&sent[0], 1009, "Message too big");
+    }
+
+    #[tokio::test]
+    async fn frame_at_the_message_limit_is_refused_as_too_long_and_the_session_continues() {
+        let mut input = FakeInput::default();
+        let frame = Message::Text("a".repeat(MAX_CLIENT_MESSAGE_BYTES).into());
+        let (end, sent) = run_commands(vec![frame], &mut input).await;
+        assert_eq!(end, SessionEnd::ClientClosed);
+        assert!(input.lines.is_empty());
+        assert!(
+            matches!(sent.as_slice(), [Message::Text(t)] if t.as_str() == input_error_text("too_long"))
+        );
+    }
+
+    #[tokio::test]
+    async fn oversized_frame_after_a_valid_command_still_delivers_the_command() {
+        let mut input = FakeInput::default();
+        let frames = vec![
+            Message::Text("list".into()),
+            Message::Text("a".repeat(MAX_CLIENT_MESSAGE_BYTES + 1).into()),
+            Message::Text("never delivered".into()),
+        ];
+        let (end, sent) = run_commands(frames, &mut input).await;
+        assert_eq!(end, SessionEnd::MessageTooBig);
+        assert_eq!(input.lines, vec![b"list\n".to_vec()]);
+        assert_eq!(sent.len(), 1);
+        assert_close(&sent[0], 1009, "Message too big");
     }
 
     #[tokio::test]

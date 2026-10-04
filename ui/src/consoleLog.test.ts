@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLOSE_MESSAGE_TOO_BIG,
   CLOSE_OUTPUT_ENDED,
   CONSOLE_STALE_AFTER_MS,
   classifyLogLine,
@@ -140,6 +141,15 @@ describe('permission revoked close', () => {
     expect(shouldAutoReconnect(1006)).toBe(true);
     expect(closedConsoleMessage(4003)).toContain('permiso');
     expect(closedConsoleMessage(4001)).not.toContain('permiso');
+  });
+});
+
+describe('message too big close', () => {
+  it('does not reconnect and explains the limit', () => {
+    expect(CLOSE_MESSAGE_TOO_BIG).toBe(1009);
+    expect(shouldAutoReconnect(1009)).toBe(false);
+    expect(closedConsoleMessage(1009)).toContain('8 KiB');
+    for (const code of [1006, 1011]) expect(shouldAutoReconnect(code)).toBe(true);
   });
 });
 

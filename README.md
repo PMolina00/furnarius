@@ -390,6 +390,7 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 * **Consola sin tokens en la URL:** el navegador pide un ticket de un solo uso (válido 30 s y ligado a un servidor) y con él abre el WebSocket; el token de sesión nunca viaja en la URL.
 * **Cabeceras de seguridad:** CSP estricta de mismo origen, `X-Frame-Options: DENY` / `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` y `Cache-Control: no-store` en la API. Usa HTTPS en el *reverse proxy* (HSTS lo debe enviar el proxy).
 * **Errores sin detalles internos:** los errores 5xx devuelven un mensaje genérico con una referencia; el detalle queda en el log del demonio con esa misma referencia.
+* **Secretos fuera de la API:** las variables marcadas `secret` en la plantilla (p. ej. `SERVER_PASS`) no se devuelven nunca por la API (aparecen como `null`); el contenedor sí recibe el valor.
 * **Contenedores aislados:** sin modo privilegiado, *capabilities* mínimas, `no-new-privileges` y límite de procesos (ver [Plantillas](#-sistema-de-plantillas-de-juegos)).
 * **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS (reverse proxy) y sin restringir quién puede llegar al puerto.
 * **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).

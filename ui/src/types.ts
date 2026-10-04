@@ -116,7 +116,8 @@ export interface GameServer {
   ports: PublishedPort[];
   memory_mb: number;
   cpu_shares: number;
-  environment: Record<string, string>;
+  /** `null` marks a secret value the server never returns. */
+  environment: Record<string, string | null>;
   created_at: string;
   updated_at: string;
   docker_status?: string;

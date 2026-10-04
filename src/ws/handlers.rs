@@ -14,7 +14,7 @@ use crate::error::AppError;
 use crate::server::AppState;
 use crate::servers::store;
 use crate::ws::console::{run_console_session, HEARTBEAT_INTERVAL, MAX_MISSED_HEARTBEATS};
-use crate::ws::input::{ContainerConsoleInput, MAX_CLIENT_MESSAGE_BYTES};
+use crate::ws::input::{ContainerConsoleInput, MAX_CLIENT_FRAME_BYTES};
 
 #[derive(Debug, Deserialize)]
 pub struct ConsoleQuery {
@@ -63,10 +63,11 @@ pub async fn server_console_ws_handler(
     // Looked up again: the server may have been deleted since the ticket was issued.
     let cid = store::require_container_id(&state.db, &uuid).await?;
 
-    // Clients only send short commands; the default 64 MiB limits would let one frame exhaust memory.
+    // Clients only send short commands; the default 64 MiB limits would let one frame exhaust memory. This is only
+    // the transport ceiling: the session enforces the real (smaller) limit and answers it with close code 1009.
     Ok(ws
-        .max_message_size(MAX_CLIENT_MESSAGE_BYTES)
-        .max_frame_size(MAX_CLIENT_MESSAGE_BYTES)
+        .max_message_size(MAX_CLIENT_FRAME_BYTES)
+        .max_frame_size(MAX_CLIENT_FRAME_BYTES)
         .on_upgrade(move |socket| handle_console_socket(socket, cid, uuid, user.id, state)))
 }
 

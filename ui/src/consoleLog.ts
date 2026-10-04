@@ -38,6 +38,8 @@ export const CONSOLE_STALE_AFTER_MS = 45_000;
 
 /** Close code the server sends when the user lost the console permission. */
 export const CLOSE_PERMISSION_REVOKED = 4003;
+/** Standard close code the server sends when a client message exceeds its size limit. */
+export const CLOSE_MESSAGE_TOO_BIG = 1009;
 /** Longest command in bytes; the server refuses more (containers with a TTY cap a line at 4095 bytes). */
 export const MAX_CONSOLE_COMMAND_BYTES = 2048;
 
@@ -91,16 +93,19 @@ export function inputErrorMessage(code: ConsoleInputErrorCode | null): string {
   return INPUT_ERROR_MESSAGES[code ?? 'unavailable'];
 }
 
-/** Whether a closed console should reconnect on its own: not after the output ended or the permission was revoked. */
+/** Whether a closed console should reconnect on its own: not after the output ended, the permission was revoked
+ *  or the server refused an oversized message (a new session would not change that). */
 export function shouldAutoReconnect(closeCode: number): boolean {
-  return closeCode !== CLOSE_OUTPUT_ENDED && closeCode !== CLOSE_PERMISSION_REVOKED;
+  return closeCode !== CLOSE_OUTPUT_ENDED && closeCode !== CLOSE_PERMISSION_REVOKED && closeCode !== CLOSE_MESSAGE_TOO_BIG;
 }
 
 /** Console line explaining why a console closed without reconnecting. */
 export function closedConsoleMessage(closeCode: number): string {
-  return closeCode === CLOSE_PERMISSION_REVOKED
-    ? '[Sistema] Ya no tienes permiso para usar la consola.'
-    : '[Sistema] El servidor dejó de emitir salida (detenido o eliminado).';
+  if (closeCode === CLOSE_PERMISSION_REVOKED) return '[Sistema] Ya no tienes permiso para usar la consola.';
+  if (closeCode === CLOSE_MESSAGE_TOO_BIG) {
+    return '[Sistema] La consola se cerró porque se envió un mensaje demasiado grande (máximo 8 KiB). Pulsa "Reconectar" para abrir otra sesión.';
+  }
+  return '[Sistema] El servidor dejó de emitir salida (detenido o eliminado).';
 }
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'ended';

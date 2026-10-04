@@ -17,6 +17,7 @@ use crate::servers::lifecycle::{
 use crate::servers::model::{
     CreateServerRequest, GameServer, GameServerDetailed, ServerResources, UpdateResourcesRequest,
 };
+use crate::servers::secrets::mask_secret_environment;
 use crate::servers::status::ServerStatus;
 use crate::servers::{ports, store, validation};
 use crate::templates::model::{GameTemplate, StopTimeout};
@@ -109,7 +110,8 @@ pub async fn create_server_handler(
         ports: port_plan.bindings,
         memory_mb: validated.memory_mb,
         cpu_shares: validated.cpu_shares,
-        environment: env_json,
+        // The stored row above keeps the real values; only the response is masked.
+        environment: mask_secret_environment(env_json, Some(template)),
         created_at: now.clone(),
         updated_at: now,
     };
@@ -354,7 +356,7 @@ async fn live_states(
 
 async fn detailed_view(
     state: &AppState,
-    server: GameServer,
+    mut server: GameServer,
     live: &HashMap<String, ContainerLiveState>,
 ) -> GameServerDetailed {
     let container_live = server
@@ -363,6 +365,9 @@ async fn detailed_view(
         .and_then(|container_id| live.get(container_id));
     let docker_status = container_live.map(|state| state.status.clone());
     let running = container_live.is_some_and(|state| state.running);
+
+    let template = state.templates.get(&server.template_id).await;
+    server.environment = mask_secret_environment(server.environment, template.as_ref());
 
     let resolved = state
         .templates

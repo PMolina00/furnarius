@@ -210,6 +210,8 @@ mod port_tests;
 #[cfg(test)]
 mod resources_tests;
 #[cfg(test)]
+mod secret_env_tests;
+#[cfg(test)]
 mod server_action_tests;
 #[cfg(test)]
 mod status_tests;

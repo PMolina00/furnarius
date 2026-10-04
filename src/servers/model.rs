@@ -20,6 +20,7 @@ pub struct GameServer {
     pub ports: Vec<PublishedPort>,
     pub memory_mb: u64,
     pub cpu_shares: u32,
+    /// Values of variables the template marks `secret` (or does not declare) are `null` in API responses.
     pub environment: serde_json::Value,
     pub created_at: String,
     pub updated_at: String,

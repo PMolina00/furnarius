@@ -17,8 +17,13 @@ use crate::server::AppState;
 /// Longest command, in bytes, without the trailing newline. Kept under the 4095-byte canonical-mode line limit
 /// of containers created with a TTY, which would otherwise silently truncate or drop longer lines.
 pub const MAX_CONSOLE_COMMAND_BYTES: usize = 2048;
-/// Largest WebSocket message the console accepts from a client; commands are far smaller, so anything bigger is abuse.
+/// Largest WebSocket message the console accepts from a client; commands are far smaller, so anything bigger is
+/// abuse and is refused with close code 1009 by the session.
 pub const MAX_CLIENT_MESSAGE_BYTES: usize = 8 * 1024;
+/// Transport ceiling handed to the WebSocket library, a memory guard only. The library refuses a larger frame by
+/// dropping the connection without a close frame, so it must sit above `MAX_CLIENT_MESSAGE_BYTES`: frames in
+/// between are read completely and answered with a proper close frame by the session.
+pub const MAX_CLIENT_FRAME_BYTES: usize = 64 * 1024;
 /// Upper bound for inspecting and attaching to the container.
 const STDIN_OPEN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Upper bound for one write: a game that stops reading stdin fills the pipe and would stall the session loop.
@@ -116,6 +121,7 @@ pub(crate) async fn write_line(
 /// because `&ContainerConsoleInput` is not `Sync` (the Docker writer is only `Send`), which the returned future needs.
 async fn ensure_permitted(state: &AppState, user_id: i64, uuid: &str) -> Result<(), InputFailure> {
     match load_current_user(&state.db, user_id).await {
+        // Not redundant with the permission check at connect time: roles can change during a session.
         Ok(user) => user
             .require(Permission::UseConsole)
             .map_err(|_| InputFailure::Forbidden),
@@ -197,6 +203,18 @@ mod tests {
     use super::*;
     use crate::server::test_support::{insert_user, test_state};
     use tokio::io::{duplex, AsyncReadExt};
+
+    #[test]
+    fn size_limits_are_ordered_from_command_to_transport() {
+        // black_box keeps clippy from rejecting an assertion on constants.
+        let [command, message, frame] = std::hint::black_box([
+            MAX_CONSOLE_COMMAND_BYTES,
+            MAX_CLIENT_MESSAGE_BYTES,
+            MAX_CLIENT_FRAME_BYTES,
+        ]);
+        assert!(message > command);
+        assert!(frame > message);
+    }
 
     #[test]
     fn plain_command_gets_a_newline() {
