@@ -1,11 +1,13 @@
-import { cpuPriorityLabel, emulationLabel, formatMemory } from '../format';
+import { cpuPriorityLabel, emulationLabel, formatMemory, serverHostPorts } from '../format';
+import { serverDetailPath } from '../router';
 import { runServerAction } from '../serverActions';
 import type { ServerStatusView } from '../serverStatus';
-import { consoleActiveServer, isAdmin } from '../state';
+import { consoleActiveServer, isAdmin, resourcesActiveServer } from '../state';
 import type { GameServer, GameTemplate } from '../types';
 import { StatusBadge, Tag } from './Badges';
 import { IconButton } from './Button';
 import { Monogram } from './Monogram';
+import { NavLink } from './NavLink';
 
 export interface ServerRowData {
   server: GameServer;
@@ -19,7 +21,7 @@ const GRID_COLUMNS =
 function RowActions({ server, status }: Pick<ServerRowData, 'server' | 'status'>) {
   const disabled = status.busy;
   return (
-    <div className="flex w-[136px] items-center justify-end gap-0.5">
+    <div className="flex w-[164px] items-center justify-end gap-0.5">
       {server.running ? (
         <>
           <IconButton icon="stop" label="Detener" disabled={disabled} onClick={() => runServerAction(server, 'stop')} />
@@ -35,6 +37,7 @@ function RowActions({ server, status }: Pick<ServerRowData, 'server' | 'status'>
         />
       )}
       <IconButton icon="terminal" label="Abrir consola" onClick={() => (consoleActiveServer.value = server)} />
+      <IconButton icon="sliders" label="Editar recursos" onClick={() => (resourcesActiveServer.value = server)} />
       {/* Mirrors the server-side DeleteServer permission (admins only); hiding it is UX, the API enforces it. */}
       {isAdmin.value && (
         <IconButton
@@ -50,13 +53,18 @@ function RowActions({ server, status }: Pick<ServerRowData, 'server' | 'status'>
 }
 
 function ServerRow({ server, status, template }: ServerRowData) {
-  const protocol = template?.ports[0]?.protocol;
+  const hostPorts = serverHostPorts(server, template?.ports[0]?.protocol);
   return (
     <div className={`${GRID_COLUMNS} min-h-[60px] border-t border-line-soft px-3.5 py-2.5 transition hover:bg-surface`}>
       <div className="flex min-w-0 items-center gap-3">
         <Monogram name={template?.name ?? server.template_id} />
         <div className="min-w-0 leading-snug">
-          <p className="truncate text-[13.5px] font-semibold text-fg">{server.name}</p>
+          <NavLink
+            to={serverDetailPath(server.uuid)}
+            className="block truncate rounded-sm text-[13.5px] font-semibold text-fg hover:text-accent hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            {server.name}
+          </NavLink>
           <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted">
             <span className="truncate">{template?.name ?? server.template_id}</span>
             {server.is_emulated ? <Tag tone="warn">{emulationLabel(server.emulation_layer)}</Tag> : <Tag>Nativo</Tag>}
@@ -69,10 +77,14 @@ function ServerRow({ server, status, template }: ServerRowData) {
       <div className="hidden md:block">
         <StatusBadge tone={status.tone} label={status.label} />
       </div>
-      <p className="hidden font-mono text-[13px] text-fg md:block">
-        :{server.port}
-        {protocol && <span className="text-muted">/{protocol}</span>}
-      </p>
+      <div className="hidden md:block">
+        {hostPorts.map(({ port, protocol }) => (
+          <p key={`${port}/${protocol ?? ''}`} className="font-mono text-[13px] text-fg">
+            :{port}
+            {protocol && <span className="text-muted">/{protocol}</span>}
+          </p>
+        ))}
+      </div>
       <p className="hidden font-mono text-[13px] text-fg md:block">{formatMemory(server.memory_mb)}</p>
       <p className="hidden text-[13px] text-fg-2 md:block">
         {cpuPriorityLabel(server.cpu_shares)} <span className="font-mono text-[11px] text-muted">{server.cpu_shares}</span>
@@ -94,7 +106,7 @@ export function ServerTable({ rows }: { rows: ServerRowData[] }) {
         <span className="hidden md:block">Puerto</span>
         <span className="hidden md:block">RAM</span>
         <span className="hidden md:block">CPU</span>
-        <span className="w-[136px]" />
+        <span className="w-[164px]" />
       </div>
       {rows.map((row) => (
         <ServerRow key={row.server.uuid} {...row} />

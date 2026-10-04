@@ -3,15 +3,18 @@
 //! Docker is replaced by a client that fails every request immediately without any socket, pipe or TCP I/O,
 //! so the results are identical whether or not a local engine is running.
 use axum::body::Body;
-use axum::http::{header, Method, Request, StatusCode};
+use axum::http::{header, Method, Request, Response, StatusCode};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tower::ServiceExt;
 
 use crate::arch::HostArch;
+use crate::auth::rate_limit::LoginLimiter;
+use crate::auth::ticket::ConsoleTickets;
 use crate::auth::JwtKeys;
 use crate::db::{init_db, DbPool};
 use crate::docker::DockerManager;
+use crate::server::health::HealthCache;
 use crate::server::{create_router, AppState};
 use crate::templates::TemplateManager;
 
@@ -61,6 +64,9 @@ pub(crate) async fn test_state() -> (Arc<AppState>, TestDir) {
         db,
         templates,
         jwt_keys: JwtKeys::from_secret(TEST_JWT_SECRET),
+        console_tickets: ConsoleTickets::default(),
+        login_limiter: LoginLimiter::default(),
+        health: HealthCache::default(),
     });
     (state, dir)
 }
@@ -90,6 +96,56 @@ pub(crate) async fn insert_user_with_password_hash(
     .await
     .unwrap()
     .last_insert_rowid()
+}
+
+/// Runs one test of this test binary in a child process with output capture disabled and `env_key` set, for
+/// checks that need a fresh process (process-wide state such as a `OnceCell`) or the real stdout. Asserts that
+/// exactly that test ran and passed, and returns the child's output.
+pub(crate) fn run_test_in_child(
+    test_path: &str,
+    env_key: &str,
+    env_value: &std::ffi::OsStr,
+) -> std::process::Output {
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([test_path, "--exact", "--nocapture", "--test-threads=1"])
+        .env(env_key, env_value)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("test result: ok. 1 passed"),
+        "child test {test_path} did not pass alone:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output
+}
+
+/// Inserts a server row with the given container id and status; the primary port is made unique per row.
+pub(crate) async fn insert_server_row(
+    db: &DbPool,
+    uuid: &str,
+    container_id: Option<&str>,
+    status: &str,
+) {
+    sqlx::query(
+        "INSERT INTO servers (uuid, name, template_id, container_id, status, port, memory_mb, cpu_shares,          created_at, updated_at) VALUES (?, 'Test', 'valheim', ?, ?, 20000 + (SELECT COUNT(*) FROM servers),          2048, 1024, 'created', 'created')",
+    )
+    .bind(uuid)
+    .bind(container_id)
+    .bind(status)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+/// Sends one request through a fresh `create_router` and returns the whole response, headers included.
+pub(crate) async fn send_raw(state: &Arc<AppState>, method: Method, uri: &str) -> Response<Body> {
+    let request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .body(Body::empty())
+        .unwrap();
+    create_router(state.clone()).oneshot(request).await.unwrap()
 }
 
 /// Sends one request through a fresh `create_router` and returns the status and the body parsed as JSON

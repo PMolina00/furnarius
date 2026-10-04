@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesStatusFilter, resolveServerStatus } from './serverStatus';
+import { exitCodeLabel, exitedStatusView, matchesStatusFilter, resolveServerStatus } from './serverStatus';
 
 describe('resolveServerStatus', () => {
   it('reports running containers as online', () => {
@@ -33,6 +33,32 @@ describe('resolveServerStatus', () => {
   });
 });
 
+describe('exitedStatusView', () => {
+  it('shows a normal stop when there is no exit code or it is zero', () => {
+    const stopped = { tone: 'idle', label: 'Detenido', busy: false };
+    expect(exitedStatusView(null)).toEqual(stopped);
+    expect(exitedStatusView(undefined)).toEqual(stopped);
+    expect(exitedStatusView(0)).toEqual(stopped);
+  });
+
+  it('shows the signals Docker uses to stop a container as a stop with the code', () => {
+    expect(exitedStatusView(143)).toEqual({ tone: 'idle', label: 'Detenido (código 143)', busy: false });
+  });
+
+  it('shows any other code as an error with the code', () => {
+    expect(exitedStatusView(1)).toEqual({ tone: 'err', label: 'Error (código 1)', busy: false });
+  });
+
+  it('is used for exited containers when the server carries an exit code', () => {
+    expect(resolveServerStatus({ running: false, docker_status: 'exited', exit_code: 2 })).toEqual({
+      tone: 'err',
+      label: 'Error (código 2)',
+      busy: false,
+    });
+    expect(resolveServerStatus({ running: false, docker_status: 'exited' }).label).toBe('Detenido');
+  });
+});
+
 describe('matchesStatusFilter', () => {
   const online = resolveServerStatus({ running: true, docker_status: 'running' });
   const stopped = resolveServerStatus({ running: false, docker_status: 'exited' });
@@ -48,5 +74,18 @@ describe('matchesStatusFilter', () => {
     expect(matchesStatusFilter(stopped, 'stopped')).toBe(true);
     expect(matchesStatusFilter(broken, 'attention')).toBe(true);
     expect(matchesStatusFilter(online, 'attention')).toBe(false);
+  });
+});
+
+describe('exitCodeLabel', () => {
+  it('T8 shows running, unknown and clean exits', () => {
+    expect(exitCodeLabel({ running: true, exit_code: null })).toBe('En ejecución');
+    expect(exitCodeLabel({ running: false, exit_code: null })).toBe('—');
+    expect(exitCodeLabel({ running: false, exit_code: 0 })).toBe('0 · salida normal');
+  });
+
+  it('T9 tells a stop signal from an error', () => {
+    expect(exitCodeLabel({ running: false, exit_code: 137 })).toBe('137 · detenido por señal');
+    expect(exitCodeLabel({ running: false, exit_code: 1 })).toBe('1 · error');
   });
 });

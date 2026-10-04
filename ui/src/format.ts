@@ -1,3 +1,5 @@
+import type { GameServer } from './types';
+
 export const CPU_PRIORITY_PRESETS = [512, 1024, 2048] as const;
 
 const CPU_PRIORITY_LABELS: Record<number, string> = {
@@ -73,4 +75,22 @@ const EMULATION_LABELS: Record<string, string> = {
 export function emulationLabel(layer: string | undefined): string {
   if (!layer) return 'FEX-Emu';
   return EMULATION_LABELS[layer.toLowerCase()] ?? layer;
+}
+
+/** Host ports to show for a server; servers deployed before mappings were stored fall back to `port` and the template's first protocol. */
+export function serverHostPorts(
+  server: Pick<GameServer, 'port' | 'ports'>,
+  templateProtocol?: string,
+): Array<{ port: number; protocol?: string }> {
+  if (server.ports.length === 0) return [{ port: server.port, protocol: templateProtocol }];
+  return server.ports.map((mapping) => ({ port: mapping.host_port, protocol: mapping.protocol }));
+}
+
+/** Hint for the deploy form: how many extra template ports follow the chosen host port. */
+export function additionalPortsHint(templatePortCount: number): string | undefined {
+  if (templatePortCount <= 1) return undefined;
+  const extra = templatePortCount - 1;
+  return extra === 1
+    ? '+1 puerto adicional con el mismo desplazamiento'
+    : `+${extra} puertos adicionales con el mismo desplazamiento`;
 }

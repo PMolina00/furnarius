@@ -3,12 +3,14 @@ import { Spinner } from './components/Button';
 import { ConfirmDialog } from './components/ConfirmDialog';
 import { ConsoleModal } from './components/ConsoleModal';
 import { DeployModal } from './components/DeployModal';
+import { EditResourcesModal } from './components/EditResourcesModal';
 import { EmptyState } from './components/EmptyState';
 import { NavLink } from './components/NavLink';
 import { MobileNav, Sidebar } from './components/Sidebar';
 import { Toaster } from './components/Toaster';
 import { AccountPage } from './pages/AccountPage';
 import { LoginPage } from './pages/LoginPage';
+import { ServerDetailPage } from './pages/ServerDetailPage';
 import { ServersPage } from './pages/ServersPage';
 import { SystemPage } from './pages/SystemPage';
 import { TemplatesPage } from './pages/TemplatesPage';
@@ -30,6 +32,8 @@ function RouteView({ route }: { route: Route }) {
   switch (route.name) {
     case 'servers':
       return <ServersPage />;
+    case 'server-detail':
+      return <ServerDetailPage uuid={route.uuid} />;
     case 'templates':
       return <TemplatesPage />;
     case 'users':
@@ -75,6 +79,7 @@ export function App() {
       <MobileNav />
       <DeployModal />
       <ConsoleModal />
+      <EditResourcesModal />
       <ConfirmDialog />
       <Toaster />
     </div>

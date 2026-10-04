@@ -1,4 +1,5 @@
 import {
+  ConsoleTicket,
   CreateServerPayload,
   GameServer,
   GameTemplate,
@@ -6,6 +7,7 @@ import {
   LoginResponse,
   ResolvedTemplateView,
   SystemInfo,
+  UpdateResourcesPayload,
   UserInfo,
 } from './types';
 
@@ -23,6 +25,24 @@ export const setStoredToken = (token: string | null): void => {
   }
 };
 
+/** Error from the API with its HTTP status, so callers can tell permanent failures from transient ones. */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+let sessionExpiredHandler: (() => void) | null = null;
+
+/** Registers the single reaction to an expired session; `api` cannot import the state module (it imports `api`). */
+export function onSessionExpired(handler: (() => void) | null): void {
+  sessionExpiredHandler = handler;
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   const headers = new Headers(options.headers || {});
@@ -39,11 +59,13 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
   if (response.status === 401) {
     setStoredToken(null);
+    // A 401 without a token is a failed login, not an expired session.
+    if (token) sessionExpiredHandler?.();
   }
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({ error: response.statusText }));
-    throw new Error(errorData.error || `HTTP error ${response.status}`);
+    throw new ApiError(errorData.error || `HTTP error ${response.status}`, response.status);
   }
 
   return response.json();
@@ -64,24 +86,34 @@ export const api = {
 
   // Templates
   getTemplates: () => request<GameTemplate[]>('/api/templates'),
-  getTemplate: (id: string) => request<ResolvedTemplateView>(`/api/templates/${id}`),
+  getTemplate: (id: string) => request<ResolvedTemplateView>(`/api/templates/${encodeURIComponent(id)}`),
 
   // Servers
   getServers: () => request<GameServer[]>('/api/servers'),
-  getServer: (uuid: string) => request<GameServer>(`/api/servers/${uuid}`),
+  getServer: (uuid: string) => request<GameServer>(`/api/servers/${encodeURIComponent(uuid)}`),
   createServer: (payload: CreateServerPayload) =>
     request<GameServer>('/api/servers', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateServerResources: (uuid: string, payload: UpdateResourcesPayload) =>
+    request<GameServer>(`/api/servers/${encodeURIComponent(uuid)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   startServer: (uuid: string) =>
-    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/start`, { method: 'POST' }),
+    request<{ success: boolean; status: string }>(`/api/servers/${encodeURIComponent(uuid)}/start`, { method: 'POST' }),
   stopServer: (uuid: string) =>
-    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/stop`, { method: 'POST' }),
+    request<{ success: boolean; status: string }>(`/api/servers/${encodeURIComponent(uuid)}/stop`, { method: 'POST' }),
   restartServer: (uuid: string) =>
-    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/restart`, { method: 'POST' }),
-  deleteServer: (uuid: string) =>
-    request<{ success: boolean; deleted: string }>(`/api/servers/${uuid}`, { method: 'DELETE' }),
+    request<{ success: boolean; status: string }>(`/api/servers/${encodeURIComponent(uuid)}/restart`, { method: 'POST' }),
+  deleteServer: (uuid: string, deleteData: boolean) =>
+    request<{ success: boolean; deleted: string; data_deleted: boolean }>(
+      `/api/servers/${encodeURIComponent(uuid)}${deleteData ? '?delete_data=true' : ''}`,
+      { method: 'DELETE' },
+    ),
+  createConsoleTicket: (uuid: string) =>
+    request<ConsoleTicket>(`/api/servers/${encodeURIComponent(uuid)}/console/ticket`, { method: 'POST' }),
 
   // User Management
   getUsers: () => request<import('./types').UserListItem[]>('/api/users'),

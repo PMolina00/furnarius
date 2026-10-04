@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::error::AppError;
-use crate::servers::model::CreateServerRequest;
+use crate::servers::model::{CreateServerRequest, ServerResources, UpdateResourcesRequest};
 use crate::templates::model::{GameTemplate, ResourceLimits};
 
 // Display name for lists and cards; fits the UI's longest default name with room to spare.
@@ -53,6 +53,41 @@ pub fn validate_create_request(
         memory_mb,
         cpu_shares,
         environment,
+    })
+}
+
+/// Validates new resource limits for an existing server with the same bounds as deployment. Omitted fields keep
+/// the `current` value and are not re-validated: the template or the host may have changed since they were stored,
+/// and that must not block an unrelated change. The host RAM is only needed (and required) when memory changes.
+pub fn validate_resource_update(
+    request: &UpdateResourcesRequest,
+    template: &GameTemplate,
+    current: ServerResources,
+    host_memory_bytes: Option<u64>,
+) -> Result<ServerResources, AppError> {
+    if request.memory_mb.is_none() && request.cpu_shares.is_none() {
+        return Err(AppError::BadRequest(
+            "Nothing to update: send memory_mb and/or cpu_shares".to_string(),
+        ));
+    }
+
+    let memory_mb = match request.memory_mb {
+        Some(requested) => {
+            let host_memory_bytes = host_memory_bytes.ok_or_else(|| {
+                AppError::Internal("Host memory is required to validate a memory change".into())
+            })?;
+            validate_memory(Some(requested), &template.resources, host_memory_bytes)?
+        }
+        None => current.memory_mb,
+    };
+    let cpu_shares = match request.cpu_shares {
+        Some(requested) => validate_cpu_shares(Some(requested), &template.resources)?,
+        None => current.cpu_shares,
+    };
+
+    Ok(ServerResources {
+        memory_mb,
+        cpu_shares,
     })
 }
 
@@ -140,11 +175,25 @@ fn validate_environment(
     }
 
     let sorted_template_env: BTreeMap<&String, _> = template.environment.iter().collect();
-    for (key, var) in sorted_template_env {
+    for (&key, var) in &sorted_template_env {
         let is_blank = merged.get(key).is_none_or(|value| value.trim().is_empty());
         if var.required && is_blank {
             return Err(AppError::BadRequest(format!(
                 "Environment variable '{key}' is required by the template"
+            )));
+        }
+    }
+
+    for (&key, var) in &sorted_template_env {
+        let Some(min_length) = var.min_length else {
+            continue;
+        };
+        let value = merged.get(key).map_or("", String::as_str);
+        // Counted in characters, as the game counts them; the value itself is never echoed.
+        if !value.is_empty() && value.chars().count() < usize::from(min_length.get()) {
+            return Err(AppError::BadRequest(format!(
+                "Environment variable '{key}' must be at least {} characters long",
+                min_length.get()
             )));
         }
     }
@@ -246,7 +295,7 @@ resources:
 "#;
 
     fn base_template() -> GameTemplate {
-        serde_yaml::from_str(BASE_TEMPLATE_YAML).unwrap()
+        GameTemplate::from_yaml(BASE_TEMPLATE_YAML).unwrap()
     }
 
     fn env_var(default: &str, required: bool) -> EnvVariable {
@@ -254,6 +303,8 @@ resources:
             default: default.to_string(),
             description: "test variable".to_string(),
             required,
+            min_length: None,
+            secret: false,
         }
     }
 
@@ -701,5 +752,153 @@ resources:
         for _ in 0..32 {
             assert_eq!(bad_request(validate(&request_with_env(&entries))), first);
         }
+    }
+
+    const CURRENT: ServerResources = ServerResources {
+        memory_mb: 3000,
+        cpu_shares: 1024,
+    };
+
+    fn update(
+        memory_mb: Option<u64>,
+        cpu_shares: Option<u32>,
+        host_memory_bytes: Option<u64>,
+    ) -> Result<ServerResources, AppError> {
+        validate_resource_update(
+            &UpdateResourcesRequest {
+                memory_mb,
+                cpu_shares,
+            },
+            &base_template(),
+            CURRENT,
+            host_memory_bytes,
+        )
+    }
+
+    fn assert_update_rejected(result: Result<ServerResources, AppError>, expected: &str) {
+        match result {
+            Err(AppError::BadRequest(message)) => assert!(
+                message.contains(expected),
+                "message {message:?} does not contain {expected:?}"
+            ),
+            other => panic!("expected AppError::BadRequest, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn update_without_fields_is_rejected() {
+        assert_update_rejected(update(None, None, Some(HOST_8_GIB)), "Nothing to update");
+    }
+
+    #[test]
+    fn update_of_only_cpu_keeps_the_current_memory_and_needs_no_host_memory() {
+        let resources = update(None, Some(512), None).unwrap();
+        assert_eq!(
+            resources,
+            ServerResources {
+                memory_mb: 3000,
+                cpu_shares: 512
+            }
+        );
+    }
+
+    #[test]
+    fn update_memory_below_the_template_minimum_is_rejected() {
+        assert_update_rejected(
+            update(Some(1023), None, Some(HOST_8_GIB)),
+            "is below the minimum of 1024 MB",
+        );
+    }
+
+    #[test]
+    fn update_memory_above_the_host_ceiling_is_rejected() {
+        assert_update_rejected(
+            update(Some(7681), None, Some(HOST_8_GIB)),
+            &format!("exceeds the maximum of 7680 {M2_SUFFIX}"),
+        );
+        assert_eq!(
+            update(Some(7680), None, Some(HOST_8_GIB))
+                .unwrap()
+                .memory_mb,
+            7680
+        );
+    }
+
+    #[test]
+    fn update_cpu_shares_are_bounded_like_deploy() {
+        for invalid in [1, 262_145] {
+            assert_update_rejected(update(None, Some(invalid), None), C1);
+        }
+        for valid in [2, 262_144] {
+            assert_eq!(update(None, Some(valid), None).unwrap().cpu_shares, valid);
+        }
+    }
+
+    #[test]
+    fn update_memory_without_host_memory_is_an_internal_error() {
+        assert!(matches!(
+            update(Some(2048), None, None),
+            Err(AppError::Internal(_))
+        ));
+    }
+
+    /// The base template plus a variable the user must fill in with at least five characters.
+    fn template_with_password(required: bool) -> GameTemplate {
+        let mut template = base_template();
+        template.environment.insert(
+            "PASSWORD".to_string(),
+            EnvVariable {
+                min_length: Some(crate::templates::model::EnvMinLength::try_from(5).unwrap()),
+                secret: true,
+                ..env_var("", required)
+            },
+        );
+        template
+    }
+
+    fn validate_password(
+        template: &GameTemplate,
+        value: Option<&str>,
+    ) -> Result<ValidatedServerRequest, AppError> {
+        let entries: Vec<(&str, &str)> = value.map(|v| ("PASSWORD", v)).into_iter().collect();
+        validate_create_request(&request_with_env(&entries), template, HOST_8_GIB)
+    }
+
+    #[test]
+    fn required_variable_without_default_must_be_supplied() {
+        assert_bad_request(
+            validate_password(&template_with_password(true), None),
+            "Environment variable 'PASSWORD' is required by the template",
+        );
+    }
+
+    #[test]
+    fn value_shorter_than_min_length_is_rejected_without_echoing_it() {
+        let template = template_with_password(true);
+        let message = bad_request(validate_password(&template, Some("abcd")));
+        assert!(
+            message.contains("'PASSWORD' must be at least 5 characters long"),
+            "{message}"
+        );
+        assert!(!message.contains("abcd"), "value echoed in {message:?}");
+
+        let validated = validate_password(&template, Some("abcde")).unwrap();
+        assert_eq!(validated.environment["PASSWORD"], "abcde");
+    }
+
+    #[test]
+    fn min_length_counts_characters_not_bytes() {
+        let template = template_with_password(true);
+        assert!(validate_password(&template, Some("ñññññ")).is_ok());
+        assert_bad_request(
+            validate_password(&template, Some("ññññ")),
+            "must be at least 5 characters long",
+        );
+    }
+
+    #[test]
+    fn optional_variable_with_min_length_may_be_left_empty() {
+        let validated = validate_password(&template_with_password(false), None).unwrap();
+        assert_eq!(validated.environment["PASSWORD"], "");
     }
 }

@@ -40,7 +40,7 @@
 1. **Rendimiento extremo y consumo mínimo:** menos de **20 MB de RAM en reposo** y un único binario autocontenido.
 2. **Cero dependencias en producción:** la interfaz web (Preact + TypeScript + Vite) se embebe en el ejecutable con `rust-embed`. No requiere Node.js, Nginx ni servidores web externos.
 3. **Comunicación pura con Docker (cero shell):** toda interacción con contenedores e imágenes pasa por la API del Docker Engine mediante `bollard`. Está prohibido invocar comandos como `docker run`.
-4. **Compatibilidad entre arquitecturas:** detecta el procesador (`x86_64` o `aarch64`) y, para juegos x86 en servidores ARM, inyecta una capa de emulación (FEX-Emu) con control del modelo de memoria TSO.
+4. **Compatibilidad entre arquitecturas:** detecta el procesador (`x86_64` o `aarch64`) y, para juegos x86 en servidores ARM, inyectará una capa de emulación (FEX-Emu) con control del modelo de memoria TSO. *En desarrollo:* hoy se detecta la arquitectura y se elige la imagen de la plantilla para cada una; la inyección de FEX-Emu todavía no está implementada.
 
 > **¿Por qué "Hornero"?** El hornero es un ave sudamericana, muy querida en Argentina, que construye con barro nidos sólidos con forma de horno. Así queremos que sea este proyecto: liviano, resistente y hecho para darle un buen hogar a cada servidor.
 
@@ -50,15 +50,16 @@
 
 * 🚀 **Binario estático único:** un solo ejecutable, sin librerías dinámicas ni runtimes externos.
 * 👻 **Modo demonio:** se ejecuta en segundo plano (`--daemon` / `start`) y se gestiona con `status` y `stop`.
-* 🔑 **Autenticación:** contraseñas con **Argon2id** (en `spawn_blocking` para no frenar el runtime async) y sesiones con **JWT** que expiran a las 24 h. Toda la API requiere sesión salvo `/api/health` (solo devuelve el estado) y `/api/auth/login`.
-* 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria; `hornero reset-password` permite recuperar el acceso.
+* 🔑 **Autenticación:** contraseñas con **Argon2id** (en `spawn_blocking` para no frenar el runtime async) y sesiones con **JWT** que expiran a las 24 h. Toda la API requiere sesión salvo `/api/health` (solo devuelve el estado; consulta Docker con un límite de 2 s y cachea el resultado 5 s) y `/api/auth/login`. Las rutas `/api/...` desconocidas devuelven un 404 en JSON.
+* 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria que no se muestra en consola: se guarda en `data/initial_credentials.txt`, legible solo por tu usuario. `hornero reset-password` permite recuperar el acceso.
 * 👥 **Roles:**
   * `admin`: acceso total, incluida la gestión de usuarios.
   * `editor`: despliega, inicia, detiene y reinicia servidores, usa la consola y ve las plantillas y la información del sistema. No puede eliminar servidores, recargar plantillas ni gestionar usuarios.
   * El servidor comprueba el rol en cada petición leyéndolo de la base de datos: borrar o degradar a un usuario surte efecto de inmediato, aunque su sesión siga abierta.
 * 📥 **Auto-pull de imágenes:** si la imagen de la plantilla no existe localmente, se descarga del registro (GHCR, Docker Hub) antes de crear el contenedor.
 * 📊 **Límites de recursos estrictos:** cada contenedor se crea con límite duro de RAM y `cpu_shares`.
-* ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat y reconexión automática. *El envío de comandos al contenedor está en desarrollo.*
+* ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat (detección de conexiones caídas en ambos extremos) y reconexión automática; si el servidor se detiene, la consola lo indica y ofrece reconectar. Los comandos que escribes se envían a la entrada estándar (stdin) del juego (máx. 2048 bytes); los juegos que no leen stdin (p. ej. Valheim) los ignoran.
+* 🔄 **Estado sincronizado con Docker en tiempo real** mediante su flujo de eventos (sin *polling*): si un contenedor se cae, se reinicia o lo detienes fuera de Hornero, el panel lo refleja; se guarda el código de salida y un fallo se muestra como «Error (código N)».
 * 📦 **Motor de plantillas agnóstico:** cada juego se define en un YAML dentro de `templates/`, sin recompilar el núcleo.
 * 🖥️ **Panel web moderno:** tema oscuro, navegación lateral, estados claros, filtros y vista móvil.
 
@@ -69,6 +70,7 @@
 ```text
 hornero/
 ├── Cargo.toml                    # Paquete Rust y dependencias
+├── migrations/                   # Migraciones SQL versionadas (se aplican al iniciar)
 ├── src/                          # Backend en Rust
 │   ├── main.rs                   # Entrypoint, CLI, modo demonio y apagado limpio
 │   ├── arch/                     # Detección de arquitectura (x86_64 / aarch64)
@@ -77,7 +79,7 @@ hornero/
 │   ├── docker/                   # Ciclo de vida de contenedores con Bollard
 │   ├── error.rs                  # Errores tipados (thiserror)
 │   ├── server/                   # Router Axum y servido de la SPA embebida
-│   ├── servers/                  # Endpoints de instancias de juego
+│   ├── servers/                  # Endpoints de instancias de juego y sincronización de estado con Docker
 │   ├── templates/                # Carga y resolución de plantillas YAML
 │   └── ws/                       # Consola en vivo por WebSocket
 ├── ui/                           # Frontend SPA en Preact
@@ -118,19 +120,25 @@ hornero/
 # Iniciar en segundo plano (libera la terminal)
 .\target\release\hornero.exe --daemon      # Linux: ./target/release/hornero --daemon
 
-# Consultar el estado / detener
+# Consultar el estado / detener (parada ordenada, espera hasta 30 s)
 .\target\release\hornero.exe status
 .\target\release\hornero.exe stop
 
 # Ejecutar en primer plano (logs en consola)
 .\target\release\hornero.exe
 
-# Restablecer la contraseña de admin (aleatoria o la que indiques)
+# Restablecer la contraseña de admin: aleatoria (se guarda en data/initial_credentials.txt)...
 .\target\release\hornero.exe reset-password
-.\target\release\hornero.exe reset-password mi_clave_secreta
+# ...o la que indiques por entrada estándar (12 a 128 caracteres; no queda en el historial ni en la lista de procesos)
+'mi-clave-secreta-larga' | .\target\release\hornero.exe reset-password --stdin
+# Linux: printf %s "$PW" | ./target/release/hornero reset-password --stdin
 ```
 
-Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` se muestra en consola y se guarda en `data/initial_credentials.txt` (cámbiala y borra ese archivo).
+Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` **no se muestra en consola**: se guarda en `data/initial_credentials.txt` con permisos `0600` (solo en Linux/macOS; en Windows el archivo hereda los permisos de la carpeta `data/`). Inicia sesión, cámbiala y borra ese archivo; mientras exista, Hornero mostrará un aviso en cada arranque.
+
+`reset-password` sin opciones genera una contraseña nueva y la escribe en ese mismo archivo. Con `--stdin` lee la primera línea de la entrada estándar (12 a 128 caracteres) y no la imprime; una contraseña como argumento (`reset-password clave`) se rechaza para que no quede en el historial de la terminal. En ambos casos la cuenta `admin` recupera el rol de administrador.
+
+`stop` y `status` hablan con el demonio por un canal de control local (socket Unix `data/hornero.sock` en Linux, tubería con nombre en Windows) autenticado con un token guardado en `data/hornero.control`; no se lanzan procesos externos (`kill`, `taskkill`). Solo puede haber un demonio por directorio de trabajo.
 
 ---
 
@@ -144,8 +152,10 @@ Todo se configura con variables de entorno:
 | `DATABASE_URL` | `sqlite:data/hornero.db` | Base de datos SQLite. |
 | `TEMPLATES_DIR` | `templates` | Carpeta de plantillas YAML. |
 | `JWT_SECRET` | generada | Clave para firmar las sesiones, de al menos 32 bytes (por ejemplo, `openssl rand -hex 32`). Si no la defines, en el primer inicio se genera una aleatoria y se guarda en `data/jwt_secret` (permisos `0600` en Linux; en Windows hereda los permisos de la carpeta `data/`). Si la defines con menos de 32 bytes, o si `data/jwt_secret` está vacío o dañado, Hornero no arranca. |
-| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional). |
+| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional, 12–128 caracteres; si es más corta, Hornero no arranca, aunque el `admin` ya exista: quítala del entorno una vez creada la cuenta). |
 | `RUST_LOG` | `hornero=info` | Nivel de logs. |
+
+Al iniciar, Hornero aplica las migraciones pendientes de `migrations/` sobre la base existente sin perder datos. Si la base fue actualizada por una versión más nueva de Hornero, o si una migración ya publicada fue modificada, no arranca: no hay vuelta atrás, así que haz una copia de `data/` antes de actualizar. Para contribuir: nunca se edita una migración publicada; los cambios de esquema van en un archivo nuevo con el siguiente número.
 
 ---
 
@@ -190,8 +200,9 @@ name: "Valheim Dedicated Server"
 category: "Survival"
 architecture_native: "x86_64"
 images:
-  amd64: "ghcr.io/lloesche/valheim-server:latest"
-  arm64: "ghcr.io/lloesche/valheim-server:latest"
+  # Versión y digest fijados: actualiza el tag y el digest a la vez
+  amd64: "ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a…"
+  arm64: "ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a…"
 emulation:
   required_on_arm64: true
   layer: "fex-emu"
@@ -205,15 +216,45 @@ environment:
   SERVER_NAME:
     default: "My Valheim Server"
     required: true
+  SERVER_PASS:
+    description: "Server password (at least 5 characters)"
+    required: true               # Sin `default`: el usuario debe indicarla al desplegar
+    min_length: 5                # Longitud mínima en caracteres (1–256)
+    secret: true                 # La interfaz oculta el valor al escribirlo
+  PUID:
+    default: "1000"              # `default` es opcional (vacío si se omite)
+    description: "User id the game processes run as"
+stop_timeout_secs: 120         # Segundos de gracia al detener (1–300, por defecto 15)
 resources:
   default_memory_mb: 4096
   min_memory_mb: 2048
   cpu_shares: 2048
+  pids_limit: 1024             # Máximo de procesos/hilos (128–32768, por defecto 1024)
 log_parser:
   ready_pattern: "Game server connected"
+security:
+  extra_capabilities: []        # Opcional: NET_BIND_SERVICE, AUDIT_WRITE o SYS_CHROOT
 ```
 
-**Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`.
+**Imágenes.** La imagen puede incluir registro con puerto (`registro:5000/equipo/juego:1.2`) y fijarse por *digest* (`imagen@sha256:…`). La descarga de una imagen tiene un límite de 15 minutos.
+
+**Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`. Un puerto del host no puede usarlo otro servidor: el despliegue se rechaza con HTTP 409, sea cual sea el protocolo.
+
+**Aislamiento.** Cada contenedor se crea sin modo privilegiado, sin red ni PID del host y sin montar el socket de Docker; se eliminan todas las *capabilities* salvo `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID` y `SETUID` (las imágenes arrancan como root para ajustar los permisos de sus datos; la de Minecraft pasa después a un usuario sin privilegios, y la de Valheim, con `PUID`/`PGID` `1000`, ejecuta los procesos del juego sin privilegios), se activa `no-new-privileges` y se limita el número de procesos con `resources.pids_limit`. Una plantilla solo puede pedir `NET_BIND_SERVICE`, `AUDIT_WRITE` o `SYS_CHROOT` en `security.extra_capabilities`; cualquier otro valor invalida la plantilla. Los contenedores creados con versiones anteriores no cambian hasta volver a desplegarlos.
+
+**Variables de entorno.** `default` es opcional; una variable `required` sin `default` la debe indicar el usuario al desplegar (el asistente la pide en el paso «Juego»). `min_length` valida la longitud en caracteres en el servidor y `secret` solo indica a la interfaz que oculte el valor. `stop_timeout_secs` es el tiempo que Docker espera tras `SIGTERM` antes de matar el contenedor; se guarda también en el contenedor y las peticiones de parar o reiniciar esperan ese tiempo más 30 s. Las plantillas ya copiadas en `templates/` y los contenedores existentes conservan sus valores anteriores; actualiza la plantilla a mano o vuelve a desplegar.
+
+**Borrado.** Al borrar un servidor, si Docker no puede eliminar el contenedor, el servidor no se borra y se muestra el error (reintenta cuando Docker responda). Si falla el guardado de un servidor recién desplegado, su contenedor se elimina para no dejar puertos ocupados.
+
+**Datos del mundo al borrar.** El diálogo de borrado ofrece la casilla «Borrar también los datos del mundo», desmarcada por defecto. Sin marcarla, el contenedor se elimina pero sus volúmenes anónimos de Docker (donde imágenes como la de Minecraft guardan el mundo, normalmente en `/var/lib/docker/volumes/<id>/_data`) se conservan. Marcándola se eliminan junto con el contenedor y la acción es permanente; si el contenedor ya no existía en Docker no hay nada que borrar por esa vía y la interfaz lo avisa. Hornero no crea volúmenes con nombre ni montajes del host, así que esta opción solo afecta a los volúmenes anónimos del contenedor.
+
+Para ver los volúmenes de un servidor antes de borrarlo (`<8 hex>` son los 8 primeros caracteres del UUID del servidor):
+
+```bash
+docker inspect hornero-<8 hex> --format '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}'
+```
+
+Para limpiar a mano los datos que quedaron tras borrar sin la casilla, lista los volúmenes huérfanos con `docker volume ls -f dangling=true` y elimina el que corresponda con `docker volume rm <nombre>`. Evita `docker volume prune`: borra también los volúmenes sin uso de otras aplicaciones.
 
 ---
 
@@ -351,8 +392,16 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 ## 🔒 Seguridad
 
 * **Contraseñas** con Argon2id y **sesiones** JWT (HMAC-SHA256) que expiran a las 24 h.
-* **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria.
+* **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria (128 bits), nunca se imprime ni se registra en los logs y solo se guarda en `data/initial_credentials.txt` (permisos `0600`). Borra ese archivo después de cambiarla.
+* **Política de contraseñas:** entre 12 y 128 caracteres al crear un usuario o cambiar una contraseña. Las contraseñas existentes más cortas siguen funcionando hasta que se cambien.
+* **Límite de intentos en el login:** 5 intentos fallidos por usuario y dirección, o 20 por dirección, en 15 minutos → HTTP 429 con `Retry-After`. Detrás de un *reverse proxy* todos los clientes comparten la dirección del proxy.
+* **Sin enumeración de usuarios:** un login fallido tarda lo mismo y devuelve el mismo mensaje exista o no el usuario.
 * **Clave de sesiones sin valor por defecto:** se usa `JWT_SECRET` o, si no existe, una clave aleatoria guardada en `data/jwt_secret`. Ese archivo es sensible: no lo compartas ni lo subas a Git; borrarlo cierra todas las sesiones.
+* **Consola sin tokens en la URL:** el navegador pide un ticket de un solo uso (válido 30 s y ligado a un servidor) y con él abre el WebSocket; el token de sesión nunca viaja en la URL.
+* **Cabeceras de seguridad:** CSP estricta de mismo origen, `X-Frame-Options: DENY` / `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` y `Cache-Control: no-store` en la API. Usa HTTPS en el *reverse proxy* (HSTS lo debe enviar el proxy).
+* **Errores sin detalles internos:** los errores 5xx devuelven un mensaje genérico con una referencia; el detalle queda en el log del demonio con esa misma referencia.
+* **Secretos fuera de la API:** las variables marcadas `secret` en la plantilla (p. ej. `SERVER_PASS`) no se devuelven nunca por la API (aparecen como `null`); el contenedor sí recibe el valor.
+* **Contenedores aislados:** sin modo privilegiado, *capabilities* mínimas, `no-new-privileges` y límite de procesos (ver [Plantillas](#-sistema-de-plantillas-de-juegos)).
 * **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS (reverse proxy) y sin restringir quién puede llegar al puerto.
 * **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).
 
@@ -376,7 +425,7 @@ flowchart LR
 
 - [x] Binario estático en Rust con la interfaz Preact embebida (`rust-embed`).
 - [x] Conexión con Docker Engine vía `bollard`, sin CLI.
-- [x] Detección de arquitectura y resolución de imágenes con FEX-Emu y TSO.
+- [x] Detección de arquitectura y elección de la imagen de la plantilla según la arquitectura.
 - [x] Modo demonio (`--daemon`, `status`, `stop`) y reseteo de contraseña por CLI.
 - [x] Autenticación JWT + Argon2id con roles `admin` y `editor`.
 - [x] Auto-pull de imágenes y límites de RAM/CPU por contenedor.
@@ -388,29 +437,30 @@ flowchart LR
 
 - [x] `JWT_SECRET` obligatoria o generada al azar y persistida con permisos `0600`; eliminar el valor por defecto.
 - [x] Autorización por rol en todos los endpoints de servidores, alineada con la documentación.
-- [ ] Límite de intentos en el login (*rate limiting*).
-- [ ] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
-- [ ] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
-- [ ] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
-- [ ] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
-- [ ] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.
+- [x] Límite de intentos en el login (*rate limiting*).
+- [x] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
+- [x] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
+- [x] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
+- [x] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
+- [x] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.
 - [ ] CI, Dependabot y auditoría de dependencias en verde.
 - [ ] Nombre definitivo del proyecto.
 
 ### 🎮 v0.3 — Operación diaria
 
-- [ ] Reenviar los comandos de la consola al `stdin` del contenedor.
-- [ ] Vista de detalle por servidor (`/servidores/:uuid`) con la consola como pestaña.
-- [ ] Asistente de despliegue en tres pasos (juego → recursos → revisión).
+- [x] Reenviar los comandos de la consola al `stdin` del contenedor.
+- [x] Vista de detalle por servidor (`/servidores/:uuid`) con la consola como pestaña.
+- [x] Asistente de despliegue en tres pasos (juego → recursos → revisión).
+- [ ] Ejecutar juegos x86_64 en hosts ARM64 con FEX-Emu (RootFS x86_64 y control de TSO).
 - [x] Mapear todos los puertos de la plantilla (por ejemplo, Valheim usa 2456 y 2457).
-- [ ] Exponer `exit_code` para distinguir "detenido" de "error".
-- [ ] Editar los recursos de un servidor existente.
+- [x] Exponer `exit_code` para distinguir "detenido" de "error".
+- [x] Editar la RAM y la CPU de un servidor existente (`PATCH /api/servers/{uuid}`): se aplican en vivo con la API de Docker; bajar la RAM de un servidor en marcha puede detener el juego si ya usa más.
 
 ### 🚀 v0.4 — Instalación y releases
 
 - [ ] Instalador de una línea: usuario dedicado, servicio `systemd`, verificación SHA-256.
 - [ ] Releases automáticos con binarios `x86_64` y `aarch64`, checksums y SBOM.
-- [ ] Migraciones de base de datos versionadas.
+- [x] Migraciones de base de datos versionadas.
 
 ### 📊 v0.5 — Observabilidad y backups
 

@@ -4,8 +4,8 @@ description: "High-performance Minecraft server implementation aimed at fixing g
 category: "Survival"
 architecture_native: "universal"
 images:
-  amd64: "itzg/minecraft-server:java21"
-  arm64: "itzg/minecraft-server:java21"
+  amd64: "itzg/minecraft-server:java25"
+  arm64: "itzg/minecraft-server:java25"
 emulation:
   required_on_arm64: false
   layer: "none"
@@ -23,6 +23,11 @@ environment:
     default: "PAPER"
     description: "Server type flavor"
     required: true
+  # Pinned so a new Paper release cannot require a newer Java than the image ships; update it together with the image tag.
+  VERSION:
+    default: "26.2"
+    description: "Minecraft/Paper version"
+    required: false
   MEMORY:
     default: "2G"
     description: "Maximum heap allocation"
@@ -31,6 +36,8 @@ resources:
   default_memory_mb: 2048
   min_memory_mb: 1024
   cpu_shares: 1024
+  # The JVM and Netty start worker threads in proportion to the host's CPU cores.
+  pids_limit: 2048
 log_parser:
   ready_pattern: "Done \\([0-9.]+s\\)! For help, type \"help\""
   crash_pattern: "Encountered an unexpected exception"

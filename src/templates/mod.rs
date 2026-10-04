@@ -1,3 +1,4 @@
+pub mod bounds;
 pub mod handlers;
 pub mod model;
 
@@ -78,7 +79,7 @@ impl TemplateManager {
                                 serde_json::from_str(&content)
                                     .map_err(|e| AppError::BadRequest(e.to_string()))
                             } else {
-                                serde_yaml::from_str(&content).map_err(AppError::Template)
+                                GameTemplate::from_yaml(&content).map_err(AppError::Template)
                             };
 
                             match template_res {
@@ -184,7 +185,7 @@ mod tests {
     #[test]
     fn test_parse_minecraft_yaml() {
         let yaml_str = include_str!("../../templates/minecraft-paper.yaml");
-        let template: GameTemplate = serde_yaml::from_str(yaml_str).unwrap();
+        let template = GameTemplate::from_yaml(yaml_str).unwrap();
 
         assert_eq!(template.id, "minecraft-paper");
         assert_eq!(template.architecture_native, "universal");
@@ -195,7 +196,7 @@ mod tests {
     #[test]
     fn test_parse_valheim_yaml() {
         let yaml_str = include_str!("../../templates/valheim.yaml");
-        let template: GameTemplate = serde_yaml::from_str(yaml_str).unwrap();
+        let template = GameTemplate::from_yaml(yaml_str).unwrap();
 
         assert_eq!(template.id, "valheim");
         assert_eq!(template.architecture_native, "x86_64");
@@ -206,7 +207,7 @@ mod tests {
     #[tokio::test]
     async fn test_valheim_resolution_across_architectures() {
         let yaml_str = include_str!("../../templates/valheim.yaml");
-        let template: GameTemplate = serde_yaml::from_str(yaml_str).unwrap();
+        let template = GameTemplate::from_yaml(yaml_str).unwrap();
 
         let manager = TemplateManager {
             templates: Arc::new(RwLock::new(HashMap::from([(
@@ -233,5 +234,104 @@ mod tests {
         assert!(arm_res.is_emulated);
         assert_eq!(arm_res.emulation_layer.as_deref(), Some("fex-emu"));
         assert!(arm_res.tso_weakened);
+    }
+
+    /// A complete template that differs only in its id and the capabilities it requests.
+    fn template_requesting(id: &str, capability: &str) -> String {
+        format!(
+            "id: {id}
+name: Capability test
+description: Requests {capability}
+images:
+  amd64: example/test-game:1.0
+ports:
+  - port: 27015
+    protocol: udp
+    description: game
+security:
+  extra_capabilities: [{capability}]
+"
+        )
+    }
+
+    #[tokio::test]
+    async fn template_requesting_a_forbidden_capability_is_skipped_without_affecting_others() {
+        let dir = crate::server::test_support::TestDir::new();
+        let path = |name: &str| dir.path().join(name);
+        // Writing the shipped templates first keeps the directory non-empty, so seeding cannot mask the result.
+        std::fs::write(
+            path("minecraft-paper.yaml"),
+            include_str!("../../templates/minecraft-paper.yaml"),
+        )
+        .unwrap();
+        std::fs::write(
+            path("valheim.yaml"),
+            include_str!("../../templates/valheim.yaml"),
+        )
+        .unwrap();
+        std::fs::write(
+            path("bad.yaml"),
+            template_requesting("bad-caps", "SYS_ADMIN"),
+        )
+        .unwrap();
+        std::fs::write(
+            path("allowed.yaml"),
+            template_requesting("allowed-caps", "NET_BIND_SERVICE"),
+        )
+        .unwrap();
+
+        let manager = TemplateManager::init(dir.path().to_str().unwrap())
+            .await
+            .unwrap();
+
+        assert!(manager.get("bad-caps").await.is_none());
+        assert!(manager.get("minecraft-paper").await.is_some());
+        assert!(manager.get("valheim").await.is_some());
+        let allowed = manager.get("allowed-caps").await.unwrap();
+        assert_eq!(
+            allowed.security.extra_capabilities,
+            vec![crate::templates::model::ExtraCapability::NetBindService]
+        );
+        assert_eq!(manager.list().await.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn malformed_and_yaml_1_1_boolean_templates_are_skipped_but_shipped_ones_load() {
+        let dir = crate::server::test_support::TestDir::new();
+        let path = |name: &str| dir.path().join(name);
+        std::fs::write(
+            path("minecraft-paper.yaml"),
+            include_str!("../../templates/minecraft-paper.yaml"),
+        )
+        .unwrap();
+        std::fs::write(
+            path("valheim.yaml"),
+            include_str!("../../templates/valheim.yaml"),
+        )
+        .unwrap();
+        std::fs::write(path("broken.yaml"), "id: [unclosed").unwrap();
+        std::fs::write(
+            path("yes.yaml"),
+            "id: yes-bool
+name: n
+description: d
+images:
+  amd64: example/x:1
+environment:
+  X:
+    default: a
+    description: b
+    required: yes
+",
+        )
+        .unwrap();
+
+        let manager = TemplateManager::init(dir.path().to_str().unwrap())
+            .await
+            .unwrap();
+
+        let mut ids: Vec<String> = manager.list().await.into_iter().map(|t| t.id).collect();
+        ids.sort();
+        assert_eq!(ids, ["minecraft-paper", "valheim"]);
     }
 }

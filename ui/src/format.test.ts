@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  additionalPortsHint,
   archLabel,
   cpuPriorityLabel,
   emulationLabel,
@@ -9,6 +10,7 @@ import {
   isArmArch,
   monogram,
   roleLabel,
+  serverHostPorts,
 } from './format';
 
 describe('formatMemory', () => {
@@ -90,5 +92,44 @@ describe('emulationLabel', () => {
   it('defaults to FEX-Emu and keeps unknown names', () => {
     expect(emulationLabel(undefined)).toBe('FEX-Emu');
     expect(emulationLabel('qemu')).toBe('qemu');
+  });
+});
+
+describe('serverHostPorts', () => {
+  it('uses the stored mappings and ignores the template protocol', () => {
+    const server = {
+      port: 2466,
+      ports: [
+        { host_port: 2466, container_port: 2456, protocol: 'udp' as const },
+        { host_port: 2467, container_port: 2457, protocol: 'udp' as const },
+      ],
+    };
+    expect(serverHostPorts(server, 'tcp')).toEqual([
+      { port: 2466, protocol: 'udp' },
+      { port: 2467, protocol: 'udp' },
+    ]);
+  });
+
+  it('falls back to the primary port and template protocol for servers without mappings', () => {
+    expect(serverHostPorts({ port: 25565, ports: [] }, 'tcp')).toEqual([{ port: 25565, protocol: 'tcp' }]);
+  });
+
+  it('leaves the protocol undefined when the template is unknown', () => {
+    expect(serverHostPorts({ port: 25565, ports: [] })).toEqual([{ port: 25565, protocol: undefined }]);
+  });
+});
+
+describe('additionalPortsHint', () => {
+  it('has no hint for templates with at most one port', () => {
+    expect(additionalPortsHint(0)).toBeUndefined();
+    expect(additionalPortsHint(1)).toBeUndefined();
+  });
+
+  it('uses the singular for one extra port', () => {
+    expect(additionalPortsHint(2)).toBe('+1 puerto adicional con el mismo desplazamiento');
+  });
+
+  it('uses the plural for several extra ports', () => {
+    expect(additionalPortsHint(4)).toBe('+3 puertos adicionales con el mismo desplazamiento');
   });
 });

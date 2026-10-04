@@ -1,32 +1,10 @@
-import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { StatusBadge } from '../components/Badges';
 import { Button } from '../components/Button';
-import { Icon, type IconName } from '../components/Icon';
+import { InfoCard, InfoRow } from '../components/InfoCard';
 import { PageHeader } from '../components/PageHeader';
 import { archLabel } from '../format';
 import { healthInfo, refreshSystem, systemInfo } from '../state';
-
-function InfoCard({ title, icon, children }: { title: string; icon: IconName; children: ComponentChildren }) {
-  return (
-    <section className="rounded-card border border-line-soft bg-surface p-4">
-      <h2 className="mb-2 flex items-center gap-2 text-sm font-bold text-fg">
-        <Icon name={icon} className="h-4 w-4 text-accent" />
-        {title}
-      </h2>
-      <dl>{children}</dl>
-    </section>
-  );
-}
-
-function InfoRow({ label, children }: { label: string; children: ComponentChildren }) {
-  return (
-    <div className="flex items-center justify-between gap-4 border-t border-line-soft py-2 text-[13px]">
-      <dt className="text-muted">{label}</dt>
-      <dd className="min-w-0 truncate text-right font-mono text-[12px] text-fg-2">{children}</dd>
-    </div>
-  );
-}
 
 export function SystemPage() {
   const system = systemInfo.value;
@@ -78,7 +56,6 @@ export function SystemPage() {
             )}
           </InfoRow>
           <InfoRow label="Versión de la UI">{__APP_VERSION__}</InfoRow>
-          <InfoRow label="Requiere emulación">{system?.x86_emulation_supported ? 'Sí' : 'No'}</InfoRow>
         </InfoCard>
       </div>
     </>

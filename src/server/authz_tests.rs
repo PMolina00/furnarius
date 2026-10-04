@@ -372,7 +372,7 @@ async fn editor_changes_own_password_only_with_the_current_one() {
         &f.editor,
         Method::PUT,
         &uri,
-        Some(json!({ "current_password": "wrong-pass", "new_password": "secret12" })),
+        Some(json!({ "current_password": "wrong-pass", "new_password": "secret-12345" })),
         StatusCode::BAD_REQUEST,
     )
     .await
@@ -384,7 +384,7 @@ async fn editor_changes_own_password_only_with_the_current_one() {
         &f.editor,
         Method::PUT,
         &uri,
-        Some(json!({ "current_password": EDITOR_PASSWORD, "new_password": "secret12" })),
+        Some(json!({ "current_password": EDITOR_PASSWORD, "new_password": "secret-12345" })),
         StatusCode::OK,
     )
     .await;
@@ -394,7 +394,7 @@ async fn editor_changes_own_password_only_with_the_current_one() {
         Method::POST,
         "/api/auth/login",
         None,
-        Some(json!({ "username": "editor", "password": "secret12" })),
+        Some(json!({ "username": "editor", "password": "secret-12345" })),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "the new password must be in effect");

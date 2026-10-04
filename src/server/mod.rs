@@ -1,5 +1,6 @@
 use axum::extract::State;
 use axum::http::{header, HeaderValue, StatusCode};
+use axum::middleware;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
@@ -12,19 +13,25 @@ use crate::auth::handlers::{
     change_password_handler, create_user_handler, delete_user_handler, list_users_handler,
     login_handler, me_handler,
 };
+use crate::auth::rate_limit::LoginLimiter;
+use crate::auth::ticket::ConsoleTickets;
 use crate::auth::{AuthUser, JwtKeys, Permission};
 use crate::db::DbPool;
 use crate::docker::DockerManager;
 use crate::error::AppError;
+use crate::server::health::HEALTH_CHECK_TIMEOUT;
 use crate::servers::handlers::{
     create_server_handler, delete_server_handler, get_server_handler, list_servers_handler,
     restart_server_handler, start_server_handler, stop_server_handler,
+    update_server_resources_handler,
 };
 use crate::templates::handlers::{
     get_template_handler, list_templates_handler, reload_templates_handler,
 };
 use crate::templates::TemplateManager;
-use crate::ws::handlers::server_console_ws_handler;
+use crate::ws::handlers::{issue_console_ticket_handler, server_console_ws_handler};
+
+pub use health::HealthCache;
 
 /// Embedded Preact frontend assets compiled into the binary.
 #[derive(RustEmbed)]
@@ -39,6 +46,12 @@ pub struct AppState {
     pub db: DbPool,
     pub templates: TemplateManager,
     pub jwt_keys: JwtKeys,
+    /// Unredeemed console WebSocket tickets.
+    pub console_tickets: ConsoleTickets,
+    /// Failed-login counters per client address and account.
+    pub login_limiter: LoginLimiter,
+    /// Short-lived result of the public health endpoint's Docker check.
+    pub health: HealthCache,
 }
 
 /// Builds the Axum router with API endpoints and embedded SPA fallback.
@@ -68,11 +81,17 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/api/servers/{uuid}",
-            get(get_server_handler).delete(delete_server_handler),
+            get(get_server_handler)
+                .patch(update_server_resources_handler)
+                .delete(delete_server_handler),
         )
         .route("/api/servers/{uuid}/start", post(start_server_handler))
         .route("/api/servers/{uuid}/stop", post(stop_server_handler))
         .route("/api/servers/{uuid}/restart", post(restart_server_handler))
+        .route(
+            "/api/servers/{uuid}/console/ticket",
+            post(issue_console_ticket_handler),
+        )
         // Real-Time Console WebSockets
         .route(
             "/api/ws/servers/{uuid}/console",
@@ -81,12 +100,17 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         // Frontend SPA Fallback
         .fallback(static_file_or_spa_handler)
         .with_state(state)
+        .layer(middleware::from_fn(security_headers::security_headers))
 }
 
 /// Public liveness endpoint: reports only whether the daemon can reach Docker.
 async fn health_check_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     // Public endpoint: only liveness, nothing about the host or Docker (details are behind auth in /api/system).
-    let status = if state.docker.check_health().await.is_ok() {
+    let status = if state
+        .health
+        .docker_reachable(&state.docker, HEALTH_CHECK_TIMEOUT)
+        .await
+    {
         "healthy"
     } else {
         "degraded"
@@ -126,6 +150,10 @@ async fn system_info_handler(
 
 /// Serves static assets directly from the embedded binary with SPA fallback for client routing.
 async fn static_file_or_spa_handler(uri: axum::http::Uri) -> Response {
+    // Unknown API paths must not be answered with the SPA's HTML and a 200.
+    if security_headers::is_api_path(uri.path()) {
+        return AppError::NotFound("Unknown API endpoint".into()).into_response();
+    }
     let raw_path = uri.path().trim_start_matches('/');
     let path = if raw_path.is_empty() {
         "index.html"
@@ -164,10 +192,29 @@ async fn static_file_or_spa_handler(uri: axum::http::Uri) -> Response {
     }
 }
 
+mod health;
+mod security_headers;
+
 #[cfg(test)]
 mod authz_tests;
 #[cfg(test)]
+mod console_ticket_tests;
+#[cfg(test)]
+mod delete_tests;
+#[cfg(test)]
+mod headers_tests;
+#[cfg(test)]
+mod login_tests;
+#[cfg(test)]
 mod port_tests;
+#[cfg(test)]
+mod resources_tests;
+#[cfg(test)]
+mod secret_env_tests;
+#[cfg(test)]
+mod server_action_tests;
+#[cfg(test)]
+mod status_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]

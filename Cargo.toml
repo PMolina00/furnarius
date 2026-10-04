@@ -15,7 +15,6 @@ futures-util = "0.3"
 
 # Web Framework
 axum = { version = "0.8", features = ["ws", "macros"] }
-tower-http = { version = "0.6", features = ["cors", "trace"] }
 
 # Docker API (pure socket/HTTP, zero shell commands)
 bollard = "0.18"
@@ -31,11 +30,10 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 
 # Game Templates (YAML & JSON)
-serde_yaml = "0.9"
+serde-saphyr = { version = "1.3", default-features = false, features = ["deserialize"] }
 
 # Error Handling (Zero unwrap/expect in production)
 thiserror = "2"
-anyhow = "1"
 
 # Telemetry & Logging
 tracing = "0.1"
@@ -53,3 +51,11 @@ mime_guess = "2.0"
 # Router-level tests call the axum Router as a tower Service (ServiceExt::oneshot). Already in the
 # tree through axum with the same feature set, so no new crate is compiled or locked.
 tower = { version = "0.5", default-features = false, features = ["util"] }
+
+# Argon2 and its hash are far too slow unoptimised: with them, each password hash takes seconds in debug builds
+# and the tests (which inherit this profile) crawl.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3

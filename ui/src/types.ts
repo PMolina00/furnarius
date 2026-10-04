@@ -49,12 +49,21 @@ export interface EnvVariable {
   default: string;
   description: string;
   required: boolean;
+  min_length?: number;
+  secret: boolean;
 }
 
 export interface ResourceLimits {
   default_memory_mb: number;
   min_memory_mb: number;
   cpu_shares: number;
+  pids_limit: number;
+}
+
+export type ExtraCapability = 'NET_BIND_SERVICE' | 'AUDIT_WRITE' | 'SYS_CHROOT';
+
+export interface TemplateSecurity {
+  extra_capabilities: ExtraCapability[];
 }
 
 export interface EmulationConfig {
@@ -78,6 +87,7 @@ export interface GameTemplate {
   ports: PortMapping[];
   environment: Record<string, EnvVariable>;
   resources: ResourceLimits;
+  security: TemplateSecurity;
 }
 
 export interface ResolvedTemplateView {
@@ -88,6 +98,12 @@ export interface ResolvedTemplateView {
   tso_weakened: boolean;
 }
 
+export interface PublishedPort {
+  host_port: number;
+  container_port: number;
+  protocol: 'tcp' | 'udp';
+}
+
 export interface GameServer {
   id: number;
   uuid: string;
@@ -95,16 +111,24 @@ export interface GameServer {
   template_id: string;
   container_id?: string;
   status: string;
+  exit_code: number | null;
   port: number;
+  ports: PublishedPort[];
   memory_mb: number;
   cpu_shares: number;
-  environment: Record<string, string>;
+  /** `null` marks a secret value the server never returns. */
+  environment: Record<string, string | null>;
   created_at: string;
   updated_at: string;
   docker_status?: string;
   running: boolean;
   is_emulated: boolean;
   emulation_layer?: string;
+}
+
+export interface UpdateResourcesPayload {
+  memory_mb?: number;
+  cpu_shares?: number;
 }
 
 export interface CreateServerPayload {
@@ -114,4 +138,9 @@ export interface CreateServerPayload {
   memory_mb?: number;
   cpu_shares?: number;
   environment?: Record<string, string>;
+}
+
+export interface ConsoleTicket {
+  ticket: string;
+  expires_in: number;
 }

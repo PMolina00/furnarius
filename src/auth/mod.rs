@@ -1,6 +1,11 @@
+pub mod bootstrap;
 pub mod handlers;
+pub mod password;
+pub(crate) mod private_file;
+pub mod rate_limit;
 pub mod roles;
 pub mod secret;
+pub mod ticket;
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
@@ -12,7 +17,7 @@ use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use std::sync::Arc;
-use tracing::{info, warn};
+use tracing::warn;
 
 use crate::db::DbPool;
 use crate::error::AppError;
@@ -156,67 +161,6 @@ pub async fn verify_password(password: String, hash: String) -> Result<bool, App
     })
     .await
     .map_err(|e| AppError::Internal(format!("Spawn blocking error: {e}")))?
-}
-
-/// Ensures at least one administrator account exists in the database.
-pub async fn ensure_admin_user(pool: &DbPool) -> Result<(), AppError> {
-    let user_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users")
-        .fetch_one(pool)
-        .await?;
-
-    if user_count == 0 {
-        let default_username = "admin".to_string();
-        let default_password = std::env::var("ADMIN_PASSWORD").unwrap_or_else(|_| {
-            let rand_suffix = &uuid::Uuid::new_v4().simple().to_string()[..12];
-            format!("gs-{rand_suffix}")
-        });
-
-        let password_hash = hash_password(default_password.clone()).await?;
-        let now = Utc::now().to_rfc3339();
-
-        sqlx::query(
-            "INSERT INTO users (username, password_hash, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(&default_username)
-        .bind(&password_hash)
-        .bind(Role::Admin.as_str())
-        .bind(&now)
-        .bind(&now)
-        .execute(pool)
-        .await?;
-
-        // Prominently output the one-time initial password in the console
-        println!("\n{}", "=".repeat(76));
-        println!(" [!] PRIMER INICIO DETECTADO - CONFIGURACIÓN INICIAL DE ADMINISTRADOR");
-        println!(" [!] Se ha autogenerado una cuenta de administrador de uso inicial:");
-        println!(" [!] Usuario:     {}", default_username);
-        println!(" [!] Contraseña:  {}", default_password);
-        println!(" [!] Ingrese a http://localhost:8080 e inicie sesión.");
-        println!(" [!] Se recomienda cambiar esta contraseña en el menú de usuario.");
-        println!("{}\n", "=".repeat(76));
-
-        // Save a backup note in data/initial_credentials.txt for headless/daemon runs
-        // Only if not running with custom test database
-        let is_custom_db = std::env::var("DATABASE_URL")
-            .map(|url| url != "sqlite:data/hornero.db")
-            .unwrap_or(false);
-
-        if !is_custom_db {
-            let _ = tokio::fs::create_dir_all("data").await;
-            let creds_file = format!(
-                "Hornero Initial Administrator Credentials\nUsername: {}\nPassword: {}\nGenerated: {}\n",
-                default_username, default_password, now
-            );
-            let _ = tokio::fs::write("data/initial_credentials.txt", creds_file).await;
-        }
-
-        info!(
-            username = %default_username,
-            "Initial administrator account created with one-time credentials"
-        );
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]
