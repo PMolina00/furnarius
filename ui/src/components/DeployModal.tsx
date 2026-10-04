@@ -1,144 +1,172 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api';
-import { showToast } from '../feedback';
 import {
-  additionalPortsHint,
-  archLabel,
-  emulationLabel,
-  errorMessage,
-} from '../format';
-import { memoryError } from '../resources';
-import { closeDeployModal, deployRequest, refreshServers, systemInfo, templates } from '../state';
-import type { GameTemplate, ResolvedTemplateView } from '../types';
+  DEPLOY_FIELD_IDS,
+  DEPLOY_STEP_LABELS,
+  DEPLOY_STEPS,
+  applyTemplate,
+  buildCreatePayload,
+  deployFailure,
+  initialDraft,
+  firstErrorField,
+  firstInvalidStep,
+  nextStep,
+  previousStep,
+  stepErrors,
+  type DeployDraft,
+  type DeployErrors,
+  type DeployField,
+  type DeployFailure,
+  type DeployStep,
+} from '../deployWizard';
+import { showToast } from '../feedback';
+import { closeDeployModal, deployRequest, refreshServers, refreshTemplates, templates } from '../state';
+import type { ResolvedTemplateView } from '../types';
 import { Button } from './Button';
-import { Field, inputClasses, INPUT_CLASSES } from './Field';
-import { Icon } from './Icon';
+import { DeployStepIndicator, GameStep, ResourcesStep, ReviewStep, STEP_HEADING_ID } from './DeployWizardSteps';
 import { Modal } from './Modal';
-import { ResourceFields } from './ResourceFields';
 
 const FORM_ID = 'deploy-server-form';
-const MAX_PORT = 65535;
 
-interface FormErrors {
-  name?: string;
-  port?: string;
-  memory?: string;
-}
+const EMPTY_DRAFT: DeployDraft = { templateId: '', name: '', port: 0, memoryMb: 0, cpuShares: 1024 };
 
-function portHint(template: GameTemplate | undefined): string | undefined {
-  const primary = template?.ports[0];
-  if (!template || !primary) return undefined;
-  return [`Protocolo ${primary.protocol.toUpperCase()}`, additionalPortsHint(template.ports.length)]
-    .filter((part): part is string => part !== undefined)
-    .join(' · ');
-}
-
-function validate(name: string, port: number, memoryMb: number, template: GameTemplate | undefined): FormErrors {
-  const errors: FormErrors = {};
-  if (!name.trim()) errors.name = 'Ponle un nombre a la instancia.';
-  if (!Number.isInteger(port) || port < 1 || port > MAX_PORT) errors.port = `Usa un puerto entre 1 y ${MAX_PORT}.`;
-  const memoryProblem = memoryError(memoryMb, template);
-  if (memoryProblem) errors.memory = memoryProblem;
-  return errors;
-}
-
-function ArchitectureNotice({ resolved }: { resolved: ResolvedTemplateView }) {
-  const hostArch = archLabel(systemInfo.value?.host_arch);
-  return resolved.is_emulated ? (
-    <div className="flex gap-2.5 rounded-card border border-warn/35 bg-warn/5 p-3 text-xs leading-relaxed text-fg-2">
-      <Icon name="alert" className="mt-0.5 h-4 w-4 text-warn" />
-      <div>
-        <p className="font-semibold text-warn">
-          Se ejecuta con {emulationLabel(resolved.emulation_layer)} sobre {hostArch}
-          {resolved.tso_weakened && ' · TSO relajado'}
-        </p>
-        <p>La imagen es x86_64: funciona emulada y usa más CPU que una imagen nativa.</p>
-        <p className="mt-1 truncate font-mono text-[11px] text-muted">{resolved.active_docker_image}</p>
-      </div>
-    </div>
-  ) : (
-    <div className="flex gap-2.5 rounded-card border border-ok/30 bg-ok/5 p-3 text-xs leading-relaxed text-fg-2">
-      <Icon name="check" className="mt-0.5 h-4 w-4 text-ok" />
-      <div className="min-w-0">
-        <p className="font-semibold text-ok">Ejecución nativa en {hostArch}</p>
-        <p className="truncate font-mono text-[11px] text-muted">{resolved.active_docker_image}</p>
-      </div>
-    </div>
-  );
+/** Where keyboard focus goes after the next render: an invalid field, or the step heading. */
+interface FocusRequest {
+  field?: DeployField;
 }
 
 export function DeployModal() {
   const request = deployRequest.value;
   const availableTemplates = templates.value;
 
-  const [templateId, setTemplateId] = useState('');
-  const [name, setName] = useState('');
-  const [port, setPort] = useState(0);
-  const [memoryMb, setMemoryMb] = useState(0);
-  const [cpuShares, setCpuShares] = useState(1024);
+  const [step, setStep] = useState<DeployStep>('game');
+  const [draft, setDraft] = useState<DeployDraft>(EMPTY_DRAFT);
+  const [errors, setErrors] = useState<DeployErrors>({});
+  const [failure, setFailure] = useState<DeployFailure | null>(null);
   const [resolved, setResolved] = useState<ResolvedTemplateView | null>(null);
-  const [errors, setErrors] = useState<FormErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
 
+  const template = availableTemplates.find((candidate) => candidate.id === draft.templateId);
+  const templateKnown = template !== undefined;
+
+  // Keyed on the request only: a templates refresh while the modal is open must not wipe the draft.
   useEffect(() => {
     if (!request) return;
-    setTemplateId(request.templateId ?? availableTemplates[0]?.id ?? '');
+    setDraft(EMPTY_DRAFT);
+    setStep('game');
     setErrors({});
+    setFailure(null);
+    setSubmitting(false);
+    setFocusRequest(null);
+  }, [request]);
+
+  // Also covers a modal opened before the template list arrived; never replaces an existing draft.
+  useEffect(() => {
+    if (!request) return;
+    setDraft((current) => initialDraft(current, availableTemplates, request.templateId));
   }, [request, availableTemplates]);
 
   useEffect(() => {
-    const template = availableTemplates.find((candidate) => candidate.id === templateId);
-    if (!template) return;
-
-    setName(`Mi Servidor de ${template.name}`);
-    setPort(template.ports[0]?.port ?? 25565);
-    setMemoryMb(template.resources.default_memory_mb);
-    setCpuShares(template.resources.cpu_shares);
     setResolved(null);
-
+    if (!draft.templateId || !templateKnown) return;
     let cancelled = false;
     api
-      .getTemplate(template.id)
+      .getTemplate(draft.templateId)
       .then((view) => !cancelled && setResolved(view))
       .catch(() => !cancelled && setResolved(null));
     return () => {
       cancelled = true;
     };
-  }, [templateId, availableTemplates]);
+  }, [draft.templateId, templateKnown]);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    const targetId = focusRequest.field ? DEPLOY_FIELD_IDS[focusRequest.field] : STEP_HEADING_ID;
+    document.getElementById(targetId)?.focus();
+  }, [focusRequest]);
 
   if (!request) return null;
 
-  const template = availableTemplates.find((candidate) => candidate.id === templateId);
+  const goTo = (target: DeployStep, field?: DeployField) => {
+    setStep(target);
+    setFocusRequest({ field });
+  };
 
-  const handleSubmit = async (event: Event) => {
-    event.preventDefault();
-    const validationErrors = validate(name, port, memoryMb, template);
-    setErrors(validationErrors);
-    if (Object.keys(validationErrors).length > 0) return;
+  const editDraft = (changes: Partial<DeployDraft>, field: DeployField) => {
+    setDraft((current) => ({ ...current, ...changes }));
+    setErrors((current) => ({ ...current, [field]: undefined }));
+    setFailure(null);
+  };
 
+  const changeTemplate = (templateId: string) => {
+    const next = availableTemplates.find((candidate) => candidate.id === templateId);
+    if (!next) return;
+    setDraft((current) => applyTemplate(current, template, next));
+    setErrors({});
+    setFailure(null);
+  };
+
+  const jumpBack = (target: DeployStep) => {
+    setErrors({});
+    setFailure(null);
+    goTo(target);
+  };
+
+  const deploy = async () => {
+    setFailure(null);
     setSubmitting(true);
     try {
-      const created = await api.createServer({
-        name: name.trim(),
-        template_id: templateId,
-        port,
-        memory_mb: memoryMb,
-        cpu_shares: cpuShares,
-      });
+      const created = await api.createServer(buildCreatePayload(draft));
       await refreshServers();
       closeDeployModal();
       showToast('success', 'Servidor creado', `${created.name} queda detenido hasta que lo inicies.`);
     } catch (error) {
-      showToast('error', 'No se pudo crear el servidor', errorMessage(error, 'Error al desplegar el contenedor'));
+      const result = deployFailure(error, draft.port);
+      if (result.step === 'game') void refreshTemplates();
+      setFailure(result);
+      setErrors(result.field ? { [result.field]: result.message } : {});
+      goTo(result.step, result.field);
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleSubmit = (event: Event) => {
+    event.preventDefault();
+    if (submitting) return;
+
+    if (step === 'review') {
+      const invalidStep = firstInvalidStep(draft, template);
+      if (invalidStep) {
+        const invalid = stepErrors(invalidStep, draft, template);
+        setErrors(invalid);
+        goTo(invalidStep, firstErrorField(invalid) ?? undefined);
+        return;
+      }
+      void deploy();
+      return;
+    }
+
+    const invalid = stepErrors(step, draft, template);
+    setErrors(invalid);
+    const invalidField = firstErrorField(invalid);
+    if (invalidField) {
+      setFocusRequest({ field: invalidField });
+      return;
+    }
+    const following = nextStep(step);
+    if (following) goTo(following);
+  };
+
+  const previous = previousStep(step);
+  const isReview = step === 'review';
+  const bannerMessage = isReview && failure && failure.field === undefined ? failure.message : undefined;
+
   return (
     <Modal
       title="Nuevo servidor"
-      description="El contenedor se crea con límites estrictos de RAM y CPU."
+      description={`Paso ${DEPLOY_STEPS.indexOf(step) + 1} de ${DEPLOY_STEPS.length} · ${DEPLOY_STEP_LABELS[step]}`}
       width="lg"
       onClose={closeDeployModal}
       footer={
@@ -146,65 +174,52 @@ export function DeployModal() {
           <Button variant="ghost" onClick={closeDeployModal}>
             Cancelar
           </Button>
-          <Button variant="primary" type="submit" form={FORM_ID} icon="plus" busy={submitting} disabled={!template}>
-            {submitting ? 'Creando contenedor…' : 'Crear servidor'}
+          {previous && (
+            <Button variant="secondary" disabled={submitting} onClick={() => jumpBack(previous)}>
+              Atrás
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            type="submit"
+            form={FORM_ID}
+            icon={isReview ? 'plus' : undefined}
+            busy={submitting}
+            disabled={!template}
+          >
+            {isReview ? (submitting ? 'Creando contenedor…' : 'Crear servidor') : 'Siguiente'}
           </Button>
         </>
       }
     >
+      <DeployStepIndicator current={step} disabled={submitting} onJump={jumpBack} />
       <form id={FORM_ID} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-        <Field htmlFor="deploy-template" label="Plantilla">
-          <select
-            id="deploy-template"
-            value={templateId}
-            onChange={(event) => setTemplateId(event.currentTarget.value)}
-            className={INPUT_CLASSES}
-          >
-            {availableTemplates.map((candidate) => (
-              <option key={candidate.id} value={candidate.id}>
-                {candidate.name}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        {resolved && <ArchitectureNotice resolved={resolved} />}
-
-        <div className="grid gap-4 sm:grid-cols-[1fr_140px]">
-          <Field htmlFor="deploy-name" label="Nombre de la instancia" error={errors.name}>
-            <input
-              id="deploy-name"
-              value={name}
-              onInput={(event) => setName(event.currentTarget.value)}
-              className={inputClasses(Boolean(errors.name))}
-            />
-          </Field>
-          <Field
-            htmlFor="deploy-port"
-            label="Puerto del host"
-            error={errors.port}
-            hint={portHint(template)}
-          >
-            <input
-              id="deploy-port"
-              type="number"
-              inputMode="numeric"
-              value={port}
-              onInput={(event) => setPort(Number(event.currentTarget.value))}
-              className={`${inputClasses(Boolean(errors.port))} font-mono`}
-            />
-          </Field>
-        </div>
-
-        <ResourceFields
-          idPrefix="deploy"
-          template={template}
-          memoryMb={memoryMb}
-          onMemoryChange={setMemoryMb}
-          cpuShares={cpuShares}
-          onCpuChange={setCpuShares}
-          error={errors.memory}
-        />
+        {step === 'game' && (
+          <GameStep
+            templates={availableTemplates}
+            draft={draft}
+            errors={errors}
+            resolved={resolved}
+            onTemplateChange={changeTemplate}
+            onNameChange={(name) => editDraft({ name }, 'name')}
+          />
+        )}
+        {step === 'resources' && (
+          <ResourcesStep
+            template={template}
+            draft={draft}
+            errors={errors}
+            onPortChange={(port) => editDraft({ port }, 'port')}
+            onMemoryChange={(memoryMb) => editDraft({ memoryMb }, 'memory')}
+            onCpuChange={(cpuShares) => setDraft((current) => ({ ...current, cpuShares }))}
+          />
+        )}
+        {isReview && <ReviewStep payload={buildCreatePayload(draft)} template={template} resolved={resolved} />}
+        {bannerMessage && (
+          <p role="alert" className="rounded-card border border-err/30 bg-err/10 p-3 text-xs text-err">
+            {bannerMessage}
+          </p>
+        )}
       </form>
     </Modal>
   );

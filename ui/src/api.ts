@@ -86,11 +86,11 @@ export const api = {
 
   // Templates
   getTemplates: () => request<GameTemplate[]>('/api/templates'),
-  getTemplate: (id: string) => request<ResolvedTemplateView>(`/api/templates/${id}`),
+  getTemplate: (id: string) => request<ResolvedTemplateView>(`/api/templates/${encodeURIComponent(id)}`),
 
   // Servers
   getServers: () => request<GameServer[]>('/api/servers'),
-  getServer: (uuid: string) => request<GameServer>(`/api/servers/${uuid}`),
+  getServer: (uuid: string) => request<GameServer>(`/api/servers/${encodeURIComponent(uuid)}`),
   createServer: (payload: CreateServerPayload) =>
     request<GameServer>('/api/servers', {
       method: 'POST',
@@ -102,13 +102,13 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   startServer: (uuid: string) =>
-    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/start`, { method: 'POST' }),
+    request<{ success: boolean; status: string }>(`/api/servers/${encodeURIComponent(uuid)}/start`, { method: 'POST' }),
   stopServer: (uuid: string) =>
-    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/stop`, { method: 'POST' }),
+    request<{ success: boolean; status: string }>(`/api/servers/${encodeURIComponent(uuid)}/stop`, { method: 'POST' }),
   restartServer: (uuid: string) =>
-    request<{ success: boolean; status: string }>(`/api/servers/${uuid}/restart`, { method: 'POST' }),
+    request<{ success: boolean; status: string }>(`/api/servers/${encodeURIComponent(uuid)}/restart`, { method: 'POST' }),
   deleteServer: (uuid: string) =>
-    request<{ success: boolean; deleted: string }>(`/api/servers/${uuid}`, { method: 'DELETE' }),
+    request<{ success: boolean; deleted: string }>(`/api/servers/${encodeURIComponent(uuid)}`, { method: 'DELETE' }),
   createConsoleTicket: (uuid: string) =>
     request<ConsoleTicket>(`/api/servers/${encodeURIComponent(uuid)}/console/ticket`, { method: 'POST' }),
 

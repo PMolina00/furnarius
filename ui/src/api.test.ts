@@ -97,3 +97,35 @@ describe('session expiry', () => {
     expect(storage.getItem(TOKEN_KEY)).toBe('jwt');
   });
 });
+
+describe('api path encoding', () => {
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage({ [TOKEN_KEY]: 'session-jwt' }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function requestedPath(call: () => Promise<unknown>): Promise<string> {
+    const fetchMock = vi.fn(async (_path: string, _init?: RequestInit) => jsonResponse(200, {}));
+    vi.stubGlobal('fetch', fetchMock);
+    await call();
+    return String(fetchMock.mock.calls[0]?.[0]);
+  }
+
+  it('T18: encodes the template id', async () => {
+    await expect(requestedPath(() => api.getTemplate('a/b c?'))).resolves.toBe('/api/templates/a%2Fb%20c%3F');
+  });
+
+  it.each([
+    ['getServer', (id: string) => api.getServer(id)],
+    ['startServer', (id: string) => api.startServer(id)],
+    ['stopServer', (id: string) => api.stopServer(id)],
+    ['restartServer', (id: string) => api.restartServer(id)],
+    ['deleteServer', (id: string) => api.deleteServer(id)],
+  ])('T19: %s encodes the server uuid', async (_name, call) => {
+    const path = await requestedPath(() => call('x/../y'));
+    expect(path).toContain('x%2F..%2Fy');
+  });
+});
