@@ -1,0 +1,122 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # Dry run: a change to this workflow builds and checks the binaries without publishing anything.
+  pull_request:
+    paths: [".github/workflows/release.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  ui:
+    name: UI build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+          retention-days: 1
+
+  binary:
+    name: Static binary (${{ matrix.arch }})
+    needs: ui
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          # Built on a native ARM runner, so musl-gcc compiles the C parts (SQLite, ring) without a cross toolchain.
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    env:
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui-dist
+          path: ui/dist
+      - name: Install musl tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Tag matches the crate version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          crate_version=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "hornero") | .version')
+          if [ "v$crate_version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the version in Cargo.toml (v$crate_version)."
+            exit 1
+          fi
+      - run: cargo build --release --locked --target "$TARGET"
+      - name: Binary is statically linked
+        run: |
+          binary="target/$TARGET/release/hornero"
+          file "$binary"
+          if file "$binary" | grep -q 'dynamically linked'; then
+            echo "::error::$binary is dynamically linked; releases must be a single static binary (rules.md §2.1)."
+            exit 1
+          fi
+          "$binary" --help > /dev/null
+      - name: Package
+        run: |
+          # No version in the name: the installer downloads releases/latest/download/hornero-<arch>-linux.tar.gz.
+          name="hornero-${ARCH}-linux"
+          mkdir -p "dist/$name"
+          cp "target/$TARGET/release/hornero" "dist/$name/"
+          cp -r templates LICENSE NOTICE "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          echo "ASSET=dist/$name.tar.gz" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.arch }}
+          path: ${{ env.ASSET }}
+          retention-days: 7
+
+  publish:
+    name: Draft GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: binary
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: binary-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- *.tar.gz > SHA256SUMS && cat SHA256SUMS
+      # A draft, so a maintainer reviews the notes and assets before anyone can download them.
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/SHA256SUMS \
+            --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME" $prerelease
