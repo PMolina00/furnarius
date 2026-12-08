@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-pub use crate::templates::bounds::{EnvMinLength, StopTimeout};
+pub use crate::templates::bounds::{AgreementUrl, EnvMinLength, StopTimeout};
 
 /// Game Template Specification (Game-agnostic definition loaded from YAML/JSON).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,6 +101,11 @@ pub struct EnvVariable {
     /// Hint for the UI to hide the value while typing; it does not change how the value is stored.
     #[serde(default)]
     pub secret: bool,
+    /// Marks the variable as the acceptance of a third-party agreement (for example a game EULA) published at
+    /// this URL. The user must send `TRUE` explicitly when deploying; a template default never counts as
+    /// acceptance, so the project never accepts an agreement on the user's behalf.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agreement_url: Option<AgreementUrl>,
 }
 
 /// Installation directives (e.g. SteamCMD or custom scripts).
@@ -408,7 +413,8 @@ mod tests {
         assert_eq!(t.ports.len(), 1);
         assert_eq!(t.ports[0].port, 25565);
         assert_eq!(t.ports[0].protocol, "tcp");
-        assert_eq!(t.environment["EULA"].default, "TRUE");
+        assert_eq!(t.environment["EULA"].default, "");
+        assert!(t.environment["EULA"].agreement_url.is_some());
         assert!(t.environment["EULA"].required);
         assert_eq!(t.environment["VERSION"].default, "26.2");
         assert!(!t.environment["VERSION"].required);

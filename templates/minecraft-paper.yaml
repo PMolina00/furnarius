@@ -15,10 +15,11 @@ ports:
     protocol: "tcp"
     description: "Default Minecraft Game Port"
 environment:
+  # Never give it a default: the user must accept the Minecraft EULA explicitly when deploying (see agreement_url).
   EULA:
-    default: "TRUE"
-    description: "Accept Mojang EULA"
+    description: "I have read and accept the Minecraft End User License Agreement (EULA)"
     required: true
+    agreement_url: "https://www.minecraft.net/en-us/eula"
   TYPE:
     default: "PAPER"
     description: "Server type flavor"

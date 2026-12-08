@@ -1,10 +1,12 @@
 import type { ComponentChildren } from 'preact';
 import {
+  AGREEMENT_ACCEPTED,
   DEPLOY_STEP_LABELS,
   DEPLOY_STEPS,
   canJumpTo,
   deployFieldId,
   envField,
+  isAgreement,
   userSuppliedVariables,
   type DeployDraft,
   type DeployErrors,
@@ -12,7 +14,7 @@ import {
 } from '../deployWizard';
 import { additionalPortsHint, archLabel, cpuPriorityLabel, emulationLabel, formatMemory } from '../format';
 import { systemInfo } from '../state';
-import type { CreateServerPayload, GameTemplate, ResolvedTemplateView } from '../types';
+import type { CreateServerPayload, EnvVariable, GameTemplate, ResolvedTemplateView } from '../types';
 import { Field, inputClasses } from './Field';
 import { Icon } from './Icon';
 import { InfoCard, InfoRow } from './InfoCard';
@@ -111,6 +113,51 @@ function ArchitectureNotice({ resolved }: { resolved: ResolvedTemplateView }) {
   );
 }
 
+interface AgreementFieldProps {
+  envKey: string;
+  variable: EnvVariable;
+  accepted: boolean;
+  error: string | undefined;
+  onChange: (accepted: boolean) => void;
+}
+
+/** Explicit, unchecked-by-default acceptance of a third-party agreement such as the Minecraft EULA. */
+function AgreementField({ envKey, variable, accepted, error, onChange }: AgreementFieldProps) {
+  const id = deployFieldId(envField(envKey));
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-start gap-2">
+        <input
+          id={id}
+          type="checkbox"
+          checked={accepted}
+          aria-invalid={Boolean(error)}
+          onChange={(event) => onChange(event.currentTarget.checked)}
+          className="mt-0.5 h-4 w-4 flex-none accent-accent"
+        />
+        <label htmlFor={id} className="text-xs leading-relaxed text-fg-2">
+          {variable.description} <span className="font-mono text-muted">({envKey})</span>
+        </label>
+      </div>
+      {variable.agreement_url?.startsWith('https://') && (
+        <a
+          href={variable.agreement_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-6 text-[11.5px] text-accent underline"
+        >
+          Leer el acuerdo (se abre en otra pestaña)
+        </a>
+      )}
+      {error && (
+        <p className="ml-6 text-[11.5px] text-err" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface GameStepProps {
   templates: GameTemplate[];
   draft: DeployDraft;
@@ -150,18 +197,29 @@ export function GameStep({ templates, draft, errors, resolved, onTemplateChange,
         />
       </Field>
       {template &&
-        userSuppliedVariables(template).map(([key, variable]) => (
-          <Field key={key} htmlFor={deployFieldId(envField(key))} label={key} error={errors[envField(key)]} hint={variable.description}>
-            <input
-              id={deployFieldId(envField(key))}
-              type={variable.secret ? 'password' : 'text'}
-              autoComplete={variable.secret ? 'new-password' : 'off'}
-              value={draft.environment[key] ?? ''}
-              onInput={(event) => onEnvChange(key, event.currentTarget.value)}
-              className={inputClasses(Boolean(errors[envField(key)]))}
+        userSuppliedVariables(template).map(([key, variable]) =>
+          isAgreement(variable) ? (
+            <AgreementField
+              key={key}
+              envKey={key}
+              variable={variable}
+              accepted={draft.environment[key] === AGREEMENT_ACCEPTED}
+              error={errors[envField(key)]}
+              onChange={(accepted) => onEnvChange(key, accepted ? AGREEMENT_ACCEPTED : '')}
             />
-          </Field>
-        ))}
+          ) : (
+            <Field key={key} htmlFor={deployFieldId(envField(key))} label={key} error={errors[envField(key)]} hint={variable.description}>
+              <input
+                id={deployFieldId(envField(key))}
+                type={variable.secret ? 'password' : 'text'}
+                autoComplete={variable.secret ? 'new-password' : 'off'}
+                value={draft.environment[key] ?? ''}
+                onInput={(event) => onEnvChange(key, event.currentTarget.value)}
+                className={inputClasses(Boolean(errors[envField(key)]))}
+              />
+            </Field>
+          ),
+        )}
     </>
   );
 }
@@ -235,7 +293,13 @@ export function ReviewStep({ payload, template, resolved }: ReviewStepProps) {
         {template &&
           userSuppliedVariables(template).map(([key, variable]) => (
             <InfoRow key={key} label={key}>
-              {variable.secret ? '••••••' : (payload.environment?.[key] ?? '')}
+              {isAgreement(variable)
+                ? payload.environment?.[key] === AGREEMENT_ACCEPTED
+                  ? 'Aceptado'
+                  : 'Sin aceptar'
+                : variable.secret
+                  ? '••••••'
+                  : (payload.environment?.[key] ?? '')}
             </InfoRow>
           ))}
       </InfoCard>

@@ -51,6 +51,8 @@ export interface EnvVariable {
   required: boolean;
   min_length?: number;
   secret: boolean;
+  /** Present when the variable records acceptance of a third-party agreement (e.g. a game EULA) at this https URL. */
+  agreement_url?: string;
 }
 
 export interface ResourceLimits {

@@ -80,6 +80,47 @@ impl From<EnvMinLength> for u16 {
     }
 }
 
+/// HTTPS link to a third-party agreement (such as a game EULA) that the user must accept explicitly.
+/// Restricted to `https://` without whitespace or control characters because the UI renders it as a link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct AgreementUrl(String);
+
+impl AgreementUrl {
+    pub const MAX_LEN: usize = 2048;
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for AgreementUrl {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        let has_host = value
+            .strip_prefix("https://")
+            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'));
+        let clean = !value
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '<' | '>'));
+        if has_host && clean && value.len() <= Self::MAX_LEN {
+            Ok(Self(value))
+        } else {
+            Err(format!(
+                "agreement_url must be an https:// URL of at most {} bytes without spaces or quotes",
+                Self::MAX_LEN
+            ))
+        }
+    }
+}
+
+impl From<AgreementUrl> for String {
+    fn from(url: AgreementUrl) -> Self {
+        url.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +137,29 @@ mod tests {
             );
         }
         assert_eq!(StopTimeout::default().get(), 15);
+    }
+
+    #[test]
+    fn agreement_url_accepts_only_plain_https_links() {
+        let eula = "https://www.minecraft.net/en-us/eula";
+        assert_eq!(
+            AgreementUrl::try_from(eula.to_owned()).map(|url| url.as_str().to_owned()),
+            Ok(eula.to_owned())
+        );
+        let too_long = format!("https://example.com/{}", "a".repeat(AgreementUrl::MAX_LEN));
+        for invalid in [
+            "http://example.com/eula",
+            "javascript:alert(1)",
+            "https://",
+            "https:///path",
+            "https://example.com/a b",
+            "https://example.com/\"onmouseover=",
+            "https://example.com/\n",
+            too_long.as_str(),
+        ] {
+            let err = AgreementUrl::try_from(invalid.to_owned()).unwrap_err();
+            assert!(err.contains("agreement_url"), "{invalid}: {err}");
+        }
     }
 
     #[test]

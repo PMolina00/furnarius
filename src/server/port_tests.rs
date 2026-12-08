@@ -58,7 +58,7 @@ async fn invalid_ports_are_rejected_before_docker_and_nothing_is_stored() {
     assert_create_rejected(
         &state,
         &bearer,
-        json!({"name": "x", "template_id": "minecraft-paper", "port": 0}),
+        json!({"name": "x", "template_id": "minecraft-paper", "port": 0, "environment": {"EULA": "TRUE"}}),
         "Port must be between 1 and 65535",
     )
     .await;
@@ -195,7 +195,7 @@ async fn primary_port_of_a_server_without_stored_mappings_is_reserved() {
     let (status, response) = create(
         &state,
         &bearer,
-        json!({"name": "x", "template_id": "minecraft-paper"}),
+        json!({"name": "x", "template_id": "minecraft-paper", "environment": {"EULA": "TRUE"}}),
     )
     .await;
 

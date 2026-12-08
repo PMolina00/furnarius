@@ -149,6 +149,9 @@ fn validate_cpu_shares(
     Ok(cpu_shares)
 }
 
+/// The only value that accepts an agreement variable (the spelling images such as itzg/minecraft-server expect).
+const AGREEMENT_ACCEPTED: &str = "TRUE";
+
 fn validate_environment(
     user_env: Option<&HashMap<String, String>>,
     template: &GameTemplate,
@@ -175,6 +178,24 @@ fn validate_environment(
     }
 
     let sorted_template_env: BTreeMap<&String, _> = template.environment.iter().collect();
+    for (&key, var) in &sorted_template_env {
+        let Some(agreement_url) = &var.agreement_url else {
+            continue;
+        };
+        // Only the user's own answer counts: a template default must never accept an agreement for them.
+        let accepted = user_env
+            .and_then(|env| env.get(key))
+            .is_some_and(|value| value == AGREEMENT_ACCEPTED);
+        if !accepted {
+            return Err(AppError::BadRequest(format!(
+                "Environment variable '{key}' records acceptance of a third-party agreement: read {} and send \
+                 {AGREEMENT_ACCEPTED} to accept it",
+                agreement_url.as_str()
+            )));
+        }
+        merged.insert(key.clone(), AGREEMENT_ACCEPTED.to_owned());
+    }
+
     for (&key, var) in &sorted_template_env {
         let is_blank = merged.get(key).is_none_or(|value| value.trim().is_empty());
         if var.required && is_blank {
@@ -305,6 +326,7 @@ resources:
             required,
             min_length: None,
             secret: false,
+            agreement_url: None,
         }
     }
 
@@ -900,5 +922,80 @@ resources:
     fn optional_variable_with_min_length_may_be_left_empty() {
         let validated = validate_password(&template_with_password(false), None).unwrap();
         assert_eq!(validated.environment["PASSWORD"], "");
+    }
+
+    const EULA_URL: &str = "https://www.minecraft.net/en-us/eula";
+
+    /// The base template plus an agreement variable whose template default would accept it, to prove that a
+    /// default never counts as the user's acceptance.
+    fn template_with_agreement() -> GameTemplate {
+        let mut template = base_template();
+        template.environment.insert(
+            "EULA".to_string(),
+            EnvVariable {
+                agreement_url: Some(
+                    crate::templates::model::AgreementUrl::try_from(EULA_URL.to_string()).unwrap(),
+                ),
+                ..env_var("TRUE", true)
+            },
+        );
+        template
+    }
+
+    #[test]
+    fn an_agreement_is_never_accepted_by_the_template_default() {
+        let message = bad_request(validate_create_request(
+            &request(),
+            &template_with_agreement(),
+            HOST_8_GIB,
+        ));
+        assert!(message.contains("'EULA'"), "{message}");
+        assert!(message.contains(EULA_URL), "{message}");
+    }
+
+    #[test]
+    fn an_agreement_is_accepted_only_with_an_explicit_true() {
+        let template = template_with_agreement();
+        for refused in ["", "FALSE", "true", "yes", " TRUE"] {
+            let result = validate_create_request(
+                &request_with_env(&[("EULA", refused)]),
+                &template,
+                HOST_8_GIB,
+            );
+            assert!(
+                bad_request(result).contains("third-party agreement"),
+                "{refused:?} was accepted"
+            );
+        }
+
+        let validated = validate_create_request(
+            &request_with_env(&[("EULA", "TRUE")]),
+            &template,
+            HOST_8_GIB,
+        )
+        .unwrap();
+        assert_eq!(validated.environment["EULA"], "TRUE");
+    }
+
+    #[test]
+    fn the_shipped_minecraft_template_requires_explicit_eula_acceptance() {
+        let template =
+            GameTemplate::from_yaml(include_str!("../../templates/minecraft-paper.yaml")).unwrap();
+        let eula = &template.environment["EULA"];
+        assert_eq!(eula.default, "", "the EULA must not be pre-accepted");
+        assert!(eula.required);
+        assert_eq!(
+            eula.agreement_url.as_ref().map(|url| url.as_str()),
+            Some(EULA_URL)
+        );
+        let message = bad_request(validate_create_request(
+            &CreateServerRequest {
+                template_id: template.id.clone(),
+                ..request()
+            },
+            &template,
+            HOST_8_GIB,
+        ));
+        assert!(message.contains("'EULA'"), "{message}");
     }
 }

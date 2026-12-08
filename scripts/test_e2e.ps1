@@ -200,6 +200,7 @@ try {
         name = "Low RAM Server"
         template_id = "minecraft-paper"
         memory_mb = 256 # Minimum is 1024 MB
+        environment = @{ EULA = "TRUE" }
     } | ConvertTo-Json
     $rejectedRam = $false
     try {
