@@ -10,7 +10,9 @@ use crate::auth::bootstrap::{reset_admin_password, reset_banner, INITIAL_CREDENT
 use crate::control::{self, ControlRequest};
 use crate::db::init_db;
 use crate::error::AppError;
-use crate::startup::{database_url_from_env, port_from_env, run_daemon, StartupConfig};
+use crate::startup::{
+    database_url_from_env, exposure_warning, port_from_env, run_daemon, StartupConfig,
+};
 
 /// Longest password line `reset-password --stdin` reads. The policy maximum is far lower; this only bounds memory.
 const MAX_STDIN_PASSWORD_BYTES: usize = 4096;
@@ -159,6 +161,10 @@ async fn start_in_background() -> Result<(), AppError> {
     println!(" [+] La terminal ha sido liberada para su uso normal.");
     println!(" [+] Para detener el demonio ejecute: furnarius stop");
     println!("{}\n", "=".repeat(72));
+    // The worker logs it too, but its output is detached from this terminal.
+    if let Some(message) = exposure_warning(config.bind_address) {
+        eprintln!("WARNING: {message}");
+    }
     Ok(())
 }
 

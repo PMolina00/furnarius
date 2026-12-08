@@ -5,7 +5,7 @@
 //! failure removes them again.
 
 use std::future::IntoFuture;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,6 +35,9 @@ use crate::servers;
 use crate::templates::TemplateManager;
 
 const DEFAULT_PORT: u16 = 8080;
+/// Loopback by default: the panel speaks plain HTTP and controls Docker (root-equivalent), so reaching it from
+/// other machines must be an explicit choice, ideally through a TLS reverse proxy.
+const DEFAULT_BIND_ADDRESS: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 const DEFAULT_DATABASE_URL: &str = "sqlite:data/furnarius.db";
 const DEFAULT_TEMPLATES_DIR: &str = "templates";
 
@@ -45,6 +48,7 @@ pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 /// Everything the environment configures, validated before the daemon touches the disk.
 /// Not `Debug`-derived: it holds secrets that must never reach a log.
 pub struct StartupConfig {
+    pub bind_address: IpAddr,
     pub port: u16,
     pub database_url: String,
     pub templates_dir: String,
@@ -56,6 +60,7 @@ impl std::fmt::Debug for StartupConfig {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("StartupConfig")
+            .field("bind_address", &self.bind_address)
             .field("port", &self.port)
             .field("database_url", &self.database_url)
             .field("templates_dir", &self.templates_dir)
@@ -92,6 +97,31 @@ fn parse_port(value: Option<String>) -> Result<u16, AppError> {
         .ok_or_else(|| AppError::Config("PORT must be a number between 1 and 65535".into()))
 }
 
+fn parse_bind_address(value: Option<String>) -> Result<IpAddr, AppError> {
+    let Some(value) = value else {
+        return Ok(DEFAULT_BIND_ADDRESS);
+    };
+    value.trim().parse::<IpAddr>().map_err(|_| {
+        AppError::Config(
+            "BIND_ADDRESS must be an IP address, such as 127.0.0.1, ::1 or 0.0.0.0".into(),
+        )
+    })
+}
+
+/// Warning logged when the panel is reachable from other machines: it serves plain HTTP, so passwords and
+/// session tokens would cross the network in clear text unless a TLS reverse proxy sits in front of it.
+pub fn exposure_warning(bind_address: IpAddr) -> Option<String> {
+    if bind_address.is_loopback() {
+        return None;
+    }
+    Some(format!(
+        "The panel listens on {bind_address}, outside loopback, over plain HTTP without TLS: passwords and \
+         session tokens travel unencrypted and anyone who can reach the port can try to log in. Put a TLS \
+         reverse proxy in front of it (see README → HTTPS) and keep this port closed in the firewall, or set \
+         BIND_ADDRESS=127.0.0.1 and use an SSH tunnel."
+    ))
+}
+
 impl StartupConfig {
     pub fn from_env() -> Result<Self, AppError> {
         // Read through the dedicated helper: `std::env::var(..).ok()` would turn a non-UTF-8 secret into
@@ -105,6 +135,7 @@ impl StartupConfig {
 
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, AppError> {
         let port = parse_port(lookup("PORT"))?;
+        let bind_address = parse_bind_address(lookup("BIND_ADDRESS"))?;
 
         let jwt_env_secret = lookup("JWT_SECRET");
         if jwt_env_secret
@@ -120,6 +151,7 @@ impl StartupConfig {
         }
 
         Ok(Self {
+            bind_address,
             port,
             database_url: lookup("DATABASE_URL").unwrap_or_else(|| DEFAULT_DATABASE_URL.to_owned()),
             templates_dir: lookup("TEMPLATES_DIR")
@@ -140,10 +172,13 @@ pub async fn run_daemon(config: StartupConfig) -> Result<(), AppError> {
         )));
     }
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
+    let addr = SocketAddr::new(config.bind_address, config.port);
     let listener = TcpListener::bind(addr)
         .await
-        .map_err(|err| AppError::Config(format!("Cannot listen on port {}: {err}", config.port)))?;
+        .map_err(|err| AppError::Config(format!("Cannot listen on {addr}: {err}")))?;
+    if let Some(message) = exposure_warning(config.bind_address) {
+        warn!("{message}");
+    }
 
     // Nobody answers, so leftovers of a crashed run (control file, socket) are stale.
     control::clear_runtime_files().await?;
@@ -385,6 +420,7 @@ mod tests {
 
         let defaults = config_from(&[]).unwrap();
         assert_eq!(defaults.port, 8080);
+        assert_eq!(defaults.bind_address, IpAddr::V4(Ipv4Addr::LOCALHOST));
         assert_eq!(defaults.database_url, "sqlite:data/furnarius.db");
         assert_eq!(defaults.templates_dir, "templates");
         assert!(defaults.jwt_env_secret.is_none() && defaults.admin_password.is_none());
@@ -396,6 +432,44 @@ mod tests {
         for invalid in ["0", "65536", "abc", ""] {
             let message = config_error(&[("PORT", invalid)]);
             assert!(message.contains("PORT"), "{message}");
+        }
+    }
+
+    #[test]
+    fn the_bind_address_must_be_an_ip_address() {
+        let any: IpAddr = "0.0.0.0".parse().unwrap();
+        assert_eq!(
+            config_from(&[("BIND_ADDRESS", "0.0.0.0")])
+                .unwrap()
+                .bind_address,
+            any
+        );
+        let ipv6_loopback: IpAddr = "::1".parse().unwrap();
+        assert_eq!(
+            parse_bind_address(Some(" ::1 ".into())).unwrap(),
+            ipv6_loopback
+        );
+        for invalid in ["localhost", "", "127.0.0.1:8080", "300.0.0.1"] {
+            let message = config_error(&[("BIND_ADDRESS", invalid)]);
+            assert!(message.contains("BIND_ADDRESS"), "{message}");
+        }
+    }
+
+    #[test]
+    fn only_non_loopback_addresses_trigger_the_plain_http_warning() {
+        for loopback in ["127.0.0.1", "127.1.2.3", "::1"] {
+            assert!(
+                exposure_warning(loopback.parse().unwrap()).is_none(),
+                "{loopback}"
+            );
+        }
+        for exposed in ["0.0.0.0", "::", "192.0.2.1"] {
+            let message = exposure_warning(exposed.parse().unwrap())
+                .unwrap_or_else(|| panic!("no warning for {exposed}"));
+            assert!(
+                message.contains("without TLS") && message.contains("reverse proxy"),
+                "{message}"
+            );
         }
     }
 

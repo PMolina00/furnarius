@@ -7,6 +7,9 @@
 # Optional environment variables:
 #   FURNARIUS_VERSION   release tag to install (e.g. v0.2.0-rc.1); default: the latest stable release
 #   FURNARIUS_PORT      HTTP port of the panel on a first install; default: 8080
+#   FURNARIUS_BIND      IP address the panel listens on, on a first install; default: 127.0.0.1 (this host only).
+#                       The panel speaks plain HTTP: reach it through an SSH tunnel or a TLS reverse proxy
+#                       (README → HTTPS) instead of opening its port to the network.
 #   FURNARIUS_BASE_URL  where the release assets live (a mirror or a local test server); overrides FURNARIUS_VERSION
 set -eu
 
@@ -130,10 +133,16 @@ write_config() {
         '' | *[!0-9]*) fail "FURNARIUS_PORT must be a number between 1 and 65535." ;;
     esac
     [ "$port" -ge 1 ] && [ "$port" -le 65535 ] || fail "FURNARIUS_PORT must be a number between 1 and 65535."
+    bind=${FURNARIUS_BIND:-127.0.0.1}
+    case "$bind" in
+        '' | *[!0-9a-fA-F.:]*) fail "FURNARIUS_BIND must be an IP address such as 127.0.0.1." ;;
+    esac
     # Readable by the service only: secrets such as JWT_SECRET or ADMIN_PASSWORD may be added here later.
     umask 027
     cat > "$ENV_FILE" << EOF
 # Furnarius configuration (see README → Configuración). Restart after editing: systemctl restart furnarius
+# Loopback only by default: the panel has no TLS. Use an SSH tunnel or a TLS reverse proxy (README → HTTPS).
+BIND_ADDRESS=$bind
 PORT=$port
 TEMPLATES_DIR=$SHARE_DIR/templates
 RUST_LOG=furnarius=info
@@ -187,9 +196,17 @@ start_service() {
     systemctl restart furnarius
     # shellcheck disable=SC1090
     port=$(. "$ENV_FILE" && printf '%s' "${PORT:-8080}")
+    # shellcheck disable=SC1090
+    bind=$(. "$ENV_FILE" && printf '%s' "${BIND_ADDRESS:-127.0.0.1}")
+    case "$bind" in
+        0.0.0.0 | 127.*) health_host=127.0.0.1 ;;
+        :: | ::1) health_host='[::1]' ;;
+        *:*) health_host="[$bind]" ;;
+        *) health_host=$bind ;;
+    esac
     info "Waiting for Furnarius on port $port…"
     tries=0
-    until curl -fsS "http://127.0.0.1:$port/api/health" > /dev/null 2>&1; do
+    until curl -fsS "http://$health_host:$port/api/health" > /dev/null 2>&1; do
         tries=$((tries + 1))
         if [ "$tries" -ge 30 ] || ! systemctl is-active --quiet furnarius; then
             journalctl -u furnarius -n 30 --no-pager >&2 || true
@@ -198,18 +215,30 @@ start_service() {
         sleep 1
     done
     HTTP_PORT=$port
+    HTTP_BIND=$bind
 }
 
 print_summary() {
     credentials="$DATA_HOME/data/initial_credentials.txt"
     printf '\n'
-    info "Furnarius is running: http://<server-ip>:$HTTP_PORT"
+    case "$HTTP_BIND" in
+        127.* | ::1)
+            info "Furnarius is running on this host only: http://127.0.0.1:$HTTP_PORT"
+            printf '    From your computer, open an SSH tunnel and browse http://localhost:%s\n' "$HTTP_PORT"
+            printf '        ssh -L %s:127.0.0.1:%s <user>@<server>\n' "$HTTP_PORT" "$HTTP_PORT"
+            printf '    For permanent access, put a TLS reverse proxy (Caddy, nginx) in front of it: see README → HTTPS.\n'
+            ;;
+        *)
+            info "Furnarius is running on $HTTP_BIND:$HTTP_PORT"
+            warn "The panel listens outside loopback over plain HTTP without TLS: passwords and session tokens travel unencrypted. Put a TLS reverse proxy in front of it (README → HTTPS) and do not expose port $HTTP_PORT to the internet."
+            ;;
+    esac
     if [ -f "$credentials" ]; then
         printf '    First login: user "admin", password in %s\n' "$credentials"
         printf '    Read it with: sudo cat %s   (delete the file after your first login)\n' "$credentials"
     fi
     printf '    Logs: journalctl -u furnarius -f    Config: %s\n' "$ENV_FILE"
-    printf '    Open port %s/tcp and the game ports in your firewall and, on a cloud VM, in the provider security rules.\n' "$HTTP_PORT"
+    printf '    Players need the game ports of each server open in your firewall and, on a cloud VM, in the provider security rules.\n'
     printf '    (Oracle Cloud: add ingress rules to the VCN security list; its Ubuntu images also reject ports with iptables.)\n'
     if [ "$ARCH" = aarch64 ]; then
         warn "On ARM64 only templates with an arm64 image (e.g. Minecraft) can run for now; x86_64-only games such as Valheim need the FEX-Emu layer, which is still in development."

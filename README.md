@@ -23,6 +23,7 @@
 - [Instalación en Linux (una línea)](#-instalación-en-linux-una-línea)
 - [Guía Rápida de Uso](#-guía-rápida-de-uso)
 - [Configuración](#️-configuración)
+- [HTTPS con reverse proxy](#-https-con-reverse-proxy)
 - [Compilación desde el Código Fuente](#️-compilación-desde-el-código-fuente)
 - [Ejecución de la Suite de Pruebas](#-ejecución-de-la-suite-de-pruebas)
 - [Sistema de Plantillas de Juegos](#-sistema-de-plantillas-de-juegos)
@@ -137,7 +138,12 @@ El instalador:
 
 Para actualizar, vuelve a ejecutarlo: reemplaza el binario y las plantillas y conserva la configuración y los datos. La contraseña inicial queda en `/var/lib/furnarius/data/initial_credentials.txt`. Los logs se ven con `journalctl -u furnarius -f`.
 
-Abre el puerto del panel (8080/tcp por defecto) y los de cada juego en el firewall. En Oracle Cloud hace falta abrirlos en dos lugares: en la *security list* de la VCN y en las reglas `iptables` de la propia imagen de Ubuntu.
+**El panel queda escuchando solo en `127.0.0.1`** (variable `FURNARIUS_BIND` del instalador, que escribe `BIND_ADDRESS` en `/etc/furnarius/furnarius.env`). No abras su puerto en el firewall: el panel habla HTTP sin cifrar y controla Docker, que equivale a root. Para entrar:
+
+* **Túnel SSH** (lo más sencillo): `ssh -L 8080:127.0.0.1:8080 usuario@servidor` y abre `http://localhost:8080` en tu equipo.
+* **Acceso permanente:** un *reverse proxy* con HTTPS delante del panel; ver [HTTPS con reverse proxy](#-https-con-reverse-proxy).
+
+Lo que sí hay que abrir en el firewall son los puertos de cada juego. En Oracle Cloud hace falta abrirlos en dos lugares: en la *security list* de la VCN y en las reglas `iptables` de la propia imagen de Ubuntu.
 
 > En ARM64, por ahora solo funcionan las plantillas con imagen `arm64`, como Minecraft. Los juegos solo x86_64 (Valheim) necesitan FEX-Emu, que está en desarrollo.
 
@@ -177,6 +183,7 @@ Todo se configura con variables de entorno:
 
 | Variable | Por defecto | Descripción |
 |---|---|---|
+| `BIND_ADDRESS` | `127.0.0.1` | Dirección IP en la que escucha el panel. Por defecto solo el propio equipo. Con `0.0.0.0` o `::` escucha en todas las interfaces y Furnarius avisa al arrancar de que lo hace por HTTP sin TLS: hazlo solo detrás de un [reverse proxy con HTTPS](#-https-con-reverse-proxy) o en una red de confianza. |
 | `PORT` | `8080` | Puerto HTTP del panel. |
 | `DATABASE_URL` | `sqlite:data/furnarius.db` | Base de datos SQLite. |
 | `TEMPLATES_DIR` | `templates` | Carpeta de plantillas YAML. |
@@ -185,6 +192,49 @@ Todo se configura con variables de entorno:
 | `RUST_LOG` | `furnarius=info` | Nivel de logs. |
 
 Al iniciar, Furnarius aplica las migraciones pendientes de `migrations/` sobre la base existente sin perder datos. Si la base fue actualizada por una versión más nueva de Furnarius, o si una migración ya publicada fue modificada, no arranca: no hay vuelta atrás, así que haz una copia de `data/` antes de actualizar. Para contribuir: nunca se edita una migración publicada; los cambios de esquema van en un archivo nuevo con el siguiente número.
+
+---
+
+## 🔐 HTTPS con reverse proxy
+
+Furnarius no implementa TLS: sirve HTTP en `BIND_ADDRESS:PORT` (por defecto `127.0.0.1:8080`). Para usarlo desde otra máquina de forma permanente, deja el panel en loopback y pon delante un *reverse proxy* que termine HTTPS. El proxy debe reenviar también los WebSocket de la consola (`/api/ws/…`).
+
+**Caddy** (obtiene y renueva el certificado solo; necesita un dominio que apunte al servidor y los puertos 80/443 abiertos):
+
+```caddyfile
+panel.example.com {
+    reverse_proxy 127.0.0.1:8080
+    header Strict-Transport-Security "max-age=31536000"
+}
+```
+
+**nginx** (con un certificado ya emitido, por ejemplo con `certbot`):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name panel.example.com;
+    ssl_certificate     /etc/letsencrypt/live/panel.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/panel.example.com/privkey.pem;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+Notas:
+
+* No abras el puerto del panel (8080) en el firewall: solo el 443 del proxy.
+* Detrás del proxy, el límite de intentos de login ve a todos los clientes con la dirección del proxy (ver [Seguridad](#-seguridad)).
+* Docker publica los puertos de los juegos con reglas `iptables` propias que **no pasan por UFW**; revisa qué puertos asignas a cada servidor.
+* Alternativas sin dominio público: el túnel SSH de arriba o una VPN (WireGuard, Tailscale).
 
 ---
 
@@ -431,7 +481,8 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 * **Errores sin detalles internos:** los errores 5xx devuelven un mensaje genérico con una referencia; el detalle queda en el log del demonio con esa misma referencia.
 * **Secretos fuera de la API:** las variables marcadas `secret` en la plantilla (p. ej. `SERVER_PASS`) no se devuelven nunca por la API (aparecen como `null`); el contenedor sí recibe el valor.
 * **Contenedores aislados:** sin modo privilegiado, *capabilities* mínimas, `no-new-privileges` y límite de procesos (ver [Plantillas](#-sistema-de-plantillas-de-juegos)).
-* **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS (reverse proxy) y sin restringir quién puede llegar al puerto.
+* **Solo loopback por defecto:** el panel escucha en `127.0.0.1` salvo que cambies `BIND_ADDRESS`; si lo haces, avisa al arrancar de que sirve HTTP sin TLS.
+* **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS ([reverse proxy](#-https-con-reverse-proxy)) y sin restringir quién puede llegar al puerto.
 * **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).
 
 ---
