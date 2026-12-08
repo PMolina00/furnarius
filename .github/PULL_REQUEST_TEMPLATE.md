@@ -20,7 +20,22 @@ Closes #
 - [ ] Plantilla de juego nueva o modificada / new or changed game template
 - [ ] ⚠️ Cambio incompatible / breaking change
 
+## Alcance / Scope
+
+- [ ] Resuelve un solo cambio, enlazado arriba con `Closes #` / Solves a single change, linked above with `Closes #`
+- [ ] No toca código ajeno a la tarea (sin reformateos ni refactors no pedidos) / Touches nothing outside the task (no unrequested reformatting or refactors)
+- [ ] Cambios grandes: el enfoque se acordó antes en un issue / Large changes: the approach was agreed in an issue first
+
 ## ¿Cómo se probó? / How was it tested?
+
+<!-- Marca solo lo que ejecutaste de verdad. / Tick only what you actually ran. -->
+
+- [ ] `cargo fmt --all -- --check`
+- [ ] `cargo clippy --all-targets --locked -- -D warnings`
+- [ ] `cargo test --locked`
+- [ ] `cd ui && npm test && npm run build`
+- [ ] `scripts/test_e2e.ps1` contra Docker real / against a real Docker
+- [ ] Prueba manual / Manual test (describe abajo / describe below)
 
 <!-- Comandos, escenarios y arquitecturas probadas (x86_64, ARM64…). / Commands, scenarios and architectures tested. -->
 
@@ -43,10 +58,9 @@ Si usaste IA / If you used AI:
 
 ## Checklist
 
+- [ ] Entiendo que el PR solo se fusiona con la aprobación del dueño del proyecto y el CI en verde / I understand the PR is merged only with the project owner's approval and green CI
 - [ ] Leí y cumplo [`rules.md`](https://github.com/PMolina00/furnarius/blob/main/rules.md) / I read and follow `rules.md`
 - [ ] Todos mis commits están firmados (DCO, `git commit -s`) / All my commits are signed off
-- [ ] `cargo fmt --all -- --check`, `cargo clippy --all-targets --locked -- -D warnings` y `cargo test --locked` pasan / pass
-- [ ] `npm test` y `npm run build` (en `ui/`) pasan / pass
 - [ ] Agregué o actualicé tests; los bugfix incluyen un test de regresión / I added or updated tests; bug fixes include a regression test
 - [ ] Actualicé la documentación si cambia el comportamiento / I updated the docs if behavior changes
 - [ ] Endpoints nuevos validan entradas y verifican autorización en el servidor / New endpoints validate input and enforce authorization server-side

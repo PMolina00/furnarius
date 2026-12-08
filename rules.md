@@ -259,7 +259,7 @@ Maintainers MAY close without detailed review any PR or issue that looks like un
 We use **GitHub Flow** (trunk-based development):
 
 - `main` is the only long-lived branch. It is protected, always passes CI and is always releasable.
-- **Nobody pushes directly to `main`, maintainers included.** Every change, however small, goes through a pull request.
+- **Nobody pushes directly to `main`, maintainers included.** Every change, however small, goes through a pull request that the project owner (@PMolina00, the only code owner) approves before it is merged. GitHub does not let an author approve their own PR, so the owner's own PRs are merged by the owner only after the required checks pass.
 - Work happens in short-lived branches (days, not weeks) created from an up-to-date `main` — in your fork if you are an external contributor.
 - Branch names follow `<type>/<short-kebab-description>` in English, where `<type>` is a Conventional Commits type: `feat/console-history`, `fix/ws-reconnect`, `docs/template-guide`, `security/jwt-secret`. Dependabot uses `dependabot/...`.
 - Keep your branch current by rebasing on or merging `main`; the history is squashed on merge anyway.
@@ -273,7 +273,7 @@ We use **GitHub Flow** (trunk-based development):
 3. **PR titles also follow Conventional Commits**, because PRs are squash-merged and the title becomes the commit message on `main`.
 4. **Keep PRs small** (ideally under ~400 changed lines) and focused on one change. Separate refactors from features.
 5. **Fill in the PR template completely**, including the AI-usage declaration and how you tested.
-6. **Merging requires** green CI, approval from a code owner and all conversations resolved. The only merge method is squash (linear history).
+6. **Merging requires** green CI (the required checks are `fmt`, `clippy`, `Rust tests`, `UI tests`, `cargo-audit`, `cargo-deny`, `npm audit`, `gitleaks`, `DCO sign-off` and `AI usage declared`), approval from the project owner as code owner, and all conversations resolved. The only merge method is squash (linear history).
 7. **Never report security issues in public** — see [`SECURITY.md`](SECURITY.md).
 
 ### 7.3 Releases and tags
