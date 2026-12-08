@@ -18,18 +18,26 @@ jobs:
       run:
         working-directory: ui
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - run: npm ci
       - run: npm run build
-      - uses: actions/upload-artifact@v4
+      # License notices of the npm packages embedded in the binary (MIT and similar licenses require them).
+      - name: UI third-party notices
+        run: node ../scripts/ui-third-party-licenses.mjs > ../THIRD-PARTY-LICENSES-UI.txt
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ui-dist
           path: ui/dist
+          retention-days: 1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ui-licenses
+          path: THIRD-PARTY-LICENSES-UI.txt
           retention-days: 1
 
   binary:
@@ -51,16 +59,24 @@ jobs:
       TARGET: ${{ matrix.target }}
       ARCH: ${{ matrix.arch }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ui-dist
           path: ui/dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ui-licenses
+          path: .
       - name: Install musl tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: cargo-about
       - name: Tag matches the crate version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -79,16 +95,21 @@ jobs:
             exit 1
           fi
           "$binary" --help > /dev/null
+      # MIT, BSD, ISC and Apache-2.0 require their notices in binary distributions too (about.toml, about.hbs).
+      - name: Third-party notices
+        run: |
+          cargo about generate --locked --fail about.hbs > THIRD-PARTY-LICENSES-RUST.txt
+          cat THIRD-PARTY-LICENSES-RUST.txt THIRD-PARTY-LICENSES-UI.txt > THIRD-PARTY-LICENSES.txt
       - name: Package
         run: |
           # No version in the name: the installer downloads releases/latest/download/furnarius-<arch>-linux.tar.gz.
           name="furnarius-${ARCH}-linux"
           mkdir -p "dist/$name"
           cp "target/$TARGET/release/furnarius" "dist/$name/"
-          cp -r templates LICENSE NOTICE "dist/$name/"
+          cp -r templates LICENSE NOTICE THIRD-PARTY-LICENSES.txt "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           echo "ASSET=dist/$name.tar.gz" >> "$GITHUB_ENV"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: binary-${{ matrix.arch }}
           path: ${{ env.ASSET }}
@@ -102,8 +123,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: binary-*
           path: dist

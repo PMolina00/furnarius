@@ -1,0 +1,16 @@
+THIRD-PARTY SOFTWARE NOTICES - Rust crates
+
+The Furnarius binary is built from the Rust crates listed below. Each license text is followed by the crates it
+applies to, and the copyright notices are those included in each license text or in the crate's source.
+
+{{#each licenses}}
+================================================================================
+{{{name}}} ({{{id}}})
+Used by:
+{{#each used_by}}
+  - {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+--------------------------------------------------------------------------------
+{{{text}}}
+
+{{/each}}
