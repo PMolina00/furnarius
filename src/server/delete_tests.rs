@@ -39,7 +39,7 @@ async fn insert_server(state: &Arc<AppState>, uuid: &str, container_id: Option<&
 }
 
 async fn count(state: &Arc<AppState>, table: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
         .fetch_one(&state.db)
         .await
         .unwrap()
