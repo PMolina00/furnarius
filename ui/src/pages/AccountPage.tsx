@@ -6,7 +6,7 @@ import { Field, inputClasses } from '../components/Field';
 import { PageHeader } from '../components/PageHeader';
 import { showToast } from '../feedback';
 import { errorMessage, roleLabel } from '../format';
-import { currentUser, isAdmin, logout } from '../state';
+import { currentUser, logout } from '../state';
 import { MIN_PASSWORD_LENGTH, passwordError } from '../validation';
 
 interface PasswordErrors {
@@ -15,7 +15,7 @@ interface PasswordErrors {
   confirm?: string;
 }
 
-function ChangePasswordForm({ userId, requiresCurrent }: { userId: number; requiresCurrent: boolean }) {
+function ChangePasswordForm({ userId }: { userId: number }) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -25,7 +25,7 @@ function ChangePasswordForm({ userId, requiresCurrent }: { userId: number; requi
   const handleSubmit = async (event: Event) => {
     event.preventDefault();
     const nextErrors: PasswordErrors = {
-      current: requiresCurrent && !currentPassword ? 'Ingresa tu contraseña actual.' : undefined,
+      current: !currentPassword ? 'Ingresa tu contraseña actual.' : undefined,
       next: passwordError(newPassword) ?? undefined,
       confirm: newPassword !== confirmPassword ? 'Las contraseñas no coinciden.' : undefined,
     };
@@ -35,7 +35,7 @@ function ChangePasswordForm({ userId, requiresCurrent }: { userId: number; requi
     setSubmitting(true);
     try {
       await api.changePassword(userId, {
-        current_password: currentPassword || undefined,
+        current_password: currentPassword,
         new_password: newPassword,
       });
       showToast('success', 'Contraseña actualizada');
@@ -52,18 +52,16 @@ function ChangePasswordForm({ userId, requiresCurrent }: { userId: number; requi
   return (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4 rounded-card border border-line-soft bg-surface p-4">
       <h2 className="text-sm font-bold text-fg">Cambiar contraseña</h2>
-      {requiresCurrent && (
-        <Field htmlFor="current-password" label="Contraseña actual" error={errors.current}>
-          <input
-            id="current-password"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onInput={(event) => setCurrentPassword(event.currentTarget.value)}
-            className={inputClasses(Boolean(errors.current))}
-          />
-        </Field>
-      )}
+      <Field htmlFor="current-password" label="Contraseña actual" error={errors.current}>
+        <input
+          id="current-password"
+          type="password"
+          autoComplete="current-password"
+          value={currentPassword}
+          onInput={(event) => setCurrentPassword(event.currentTarget.value)}
+          className={inputClasses(Boolean(errors.current))}
+        />
+      </Field>
       <Field htmlFor="new-password" label="Nueva contraseña" error={errors.next} hint={`Mínimo ${MIN_PASSWORD_LENGTH} caracteres.`}>
         <input
           id="new-password"
@@ -116,7 +114,7 @@ export function AccountPage() {
           </Button>
         </section>
         {/* Admins can reset passwords without the current one (backend rule in change_password_handler). */}
-        <ChangePasswordForm userId={user.id} requiresCurrent={!isAdmin.value} />
+        <ChangePasswordForm userId={user.id} />
       </div>
     </>
   );

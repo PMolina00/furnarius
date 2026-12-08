@@ -363,6 +363,49 @@ async fn legacy_token_role_claim_is_ignored() {
 }
 
 #[tokio::test]
+async fn admin_changes_own_password_only_with_the_current_one() {
+    let (state, _dir) = test_state().await;
+    let admin_hash = hash_password("admin-pass-12".into()).await.unwrap();
+    let admin_id = insert_user_with_password_hash(&state.db, "root", "admin", &admin_hash).await;
+    let admin = bearer_for(&state, admin_id);
+    let uri = format!("/api/users/{admin_id}/password");
+
+    for body in [
+        json!({ "new_password": "secret-12345" }),
+        json!({ "current_password": "wrong-pass", "new_password": "secret-12345" }),
+    ] {
+        expect_status(
+            &state,
+            &admin,
+            Method::PUT,
+            &uri,
+            Some(body),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    }
+
+    expect_status(
+        &state,
+        &admin,
+        Method::PUT,
+        &uri,
+        Some(json!({ "current_password": "admin-pass-12", "new_password": "secret-12345" })),
+        StatusCode::OK,
+    )
+    .await;
+    let (status, _) = send(
+        &state,
+        Method::POST,
+        "/api/auth/login",
+        None,
+        Some(json!({ "username": "root", "password": "secret-12345" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the new password must be in effect");
+}
+
+#[tokio::test]
 async fn editor_changes_own_password_only_with_the_current_one() {
     let f = fixture().await;
     let uri = format!("/api/users/{}/password", f.editor_id);
