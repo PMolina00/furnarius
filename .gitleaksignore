@@ -1,0 +1,5 @@
+# Reviewed false positives (test fixtures, not secrets). Format: <commit>:<file>:<rule>:<line>
+# A malformed example JWT used as input in a console-ticket test.
+63137edc3aa533ffb4fd33eb2d84669e5bdb1dd4:src/auth/ticket.rs:jwt:229
+# Literal secrets of a JWT unit test in the initial commit.
+9965b6f1b5b9a6cde246983431a15cf89520a4ce:src/auth/mod.rs:generic-api-key:201
