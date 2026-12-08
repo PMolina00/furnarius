@@ -22,8 +22,8 @@ const MAX_ENV_VARS: usize = 64;
 const MAX_ENV_KEY_LEN: usize = 128;
 // In bytes; fits MOTDs, passwords and JVM flags while keeping the container `Env` and the DB row small.
 const MAX_ENV_VALUE_LEN: usize = 4096;
-// The daemon injects `FEX_*` emulation controls and owns `HORNERO_*`; users must not override them.
-const RESERVED_ENV_PREFIXES: &[&str] = &["FEX_", "HORNERO_"];
+// The daemon injects `FEX_*` emulation controls and owns `FURNARIUS_*`; users must not override them.
+const RESERVED_ENV_PREFIXES: &[&str] = &["FEX_", "FURNARIUS_"];
 
 /// Server-creation input after every bound in this module has been enforced.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -214,7 +214,7 @@ fn validate_env_entry(key: &str, value: &str, template: &GameTemplate) -> Result
         .any(|prefix| key.starts_with(prefix))
     {
         return Err(AppError::BadRequest(format!(
-            "Environment variable '{key}' is reserved by Hornero"
+            "Environment variable '{key}' is reserved by Furnarius"
         )));
     }
     if !template.environment.contains_key(key) {
@@ -635,7 +635,7 @@ resources:
     // even when a template (wrongly) declares it.
     #[test]
     fn fex_tso_enabled_is_reserved() {
-        let expected = "Environment variable 'FEX_TSO_ENABLED' is reserved by Hornero";
+        let expected = "Environment variable 'FEX_TSO_ENABLED' is reserved by Furnarius";
         let request = request_with_env(&[("FEX_TSO_ENABLED", SECRET)]);
 
         let message = bad_request(validate(&request));
@@ -656,12 +656,12 @@ resources:
     #[test]
     fn reserved_prefixes_are_case_sensitive() {
         assert_bad_request(
-            validate(&request_with_env(&[("HORNERO_ANYTHING", "1")])),
-            "Environment variable 'HORNERO_ANYTHING' is reserved by Hornero",
+            validate(&request_with_env(&[("FURNARIUS_ANYTHING", "1")])),
+            "Environment variable 'FURNARIUS_ANYTHING' is reserved by Furnarius",
         );
 
         let message = bad_request(validate(&request_with_env(&[("fex_tso_enabled", "1")])));
-        assert!(!message.contains("is reserved by Hornero"), "{message:?}");
+        assert!(!message.contains("is reserved by Furnarius"), "{message:?}");
         assert!(
             message.contains("Environment variable 'fex_tso_enabled' is not defined by template"),
             "{message:?}"

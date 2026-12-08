@@ -50,7 +50,7 @@ fn normalize_sql(sql: &str) -> String {
 }
 
 /// The migrations still to apply, in order. Refuses a database that has a version this build does not know
-/// (migrated by a newer Hornero) or whose applied SQL differs from the embedded one (a released migration was edited).
+/// (migrated by a newer Furnarius) or whose applied SQL differs from the embedded one (a released migration was edited).
 pub(crate) fn pending_migrations<'m>(
     known: &'m [Migration],
     applied: &[AppliedMigration],
@@ -64,7 +64,7 @@ pub(crate) fn pending_migrations<'m>(
     for applied_migration in &applied_in_order {
         let Some(known_migration) = known_by_version.get(&applied_migration.version) else {
             return Err(AppError::Config(format!(
-                "Database schema version {} is newer than this Hornero build supports; upgrade Hornero or restore \
+                "Database schema version {} is newer than this Furnarius build supports; upgrade Furnarius or restore \
                  a backup of the data directory",
                 applied_migration.version
             )));
@@ -244,7 +244,8 @@ mod tests {
     fn unknown_applied_version_is_reported_as_newer() {
         let message = config_error(&[applied_with_sql(4, "SELECT 1")]);
         assert!(
-            message.contains("Database schema version 4 is newer than this Hornero build supports"),
+            message
+                .contains("Database schema version 4 is newer than this Furnarius build supports"),
             "{message}"
         );
     }

@@ -64,7 +64,7 @@ jobs:
       - name: Tag matches the crate version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          crate_version=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "hornero") | .version')
+          crate_version=$(cargo metadata --no-deps --format-version 1 --locked | jq -r '.packages[] | select(.name == "furnarius") | .version')
           if [ "v$crate_version" != "$GITHUB_REF_NAME" ]; then
             echo "::error::Tag $GITHUB_REF_NAME does not match the version in Cargo.toml (v$crate_version)."
             exit 1
@@ -72,7 +72,7 @@ jobs:
       - run: cargo build --release --locked --target "$TARGET"
       - name: Binary is statically linked
         run: |
-          binary="target/$TARGET/release/hornero"
+          binary="target/$TARGET/release/furnarius"
           file "$binary"
           if file "$binary" | grep -q 'dynamically linked'; then
             echo "::error::$binary is dynamically linked; releases must be a single static binary (rules.md §2.1)."
@@ -81,10 +81,10 @@ jobs:
           "$binary" --help > /dev/null
       - name: Package
         run: |
-          # No version in the name: the installer downloads releases/latest/download/hornero-<arch>-linux.tar.gz.
-          name="hornero-${ARCH}-linux"
+          # No version in the name: the installer downloads releases/latest/download/furnarius-<arch>-linux.tar.gz.
+          name="furnarius-${ARCH}-linux"
           mkdir -p "dist/$name"
-          cp "target/$TARGET/release/hornero" "dist/$name/"
+          cp "target/$TARGET/release/furnarius" "dist/$name/"
           cp -r templates LICENSE NOTICE "dist/$name/"
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           echo "ASSET=dist/$name.tar.gz" >> "$GITHUB_ENV"

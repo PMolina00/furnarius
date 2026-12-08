@@ -24,7 +24,7 @@ pub(super) fn new_endpoint() -> Result<String, AppError> {
     OsRng
         .try_fill_bytes(&mut random)
         .map_err(|err| AppError::Config(format!("Cannot generate the control endpoint: {err}")))?;
-    Ok(format!(r"\\.\pipe\hornero-{}", encode_hex(&random)))
+    Ok(format!(r"\\.\pipe\furnarius-{}", encode_hex(&random)))
 }
 
 pub(super) struct Listener {
@@ -90,6 +90,6 @@ impl TestEndpoint {
 #[cfg(test)]
 pub(super) fn test_endpoint() -> TestEndpoint {
     TestEndpoint {
-        name: format!(r"\\.\pipe\hornero-test-{}", uuid::Uuid::new_v4().simple()),
+        name: format!(r"\\.\pipe\furnarius-test-{}", uuid::Uuid::new_v4().simple()),
     }
 }

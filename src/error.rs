@@ -3,7 +3,7 @@ use axum::response::{IntoResponse, Response};
 use thiserror::Error;
 use uuid::Uuid;
 
-/// Centralized domain errors for the Hornero.
+/// Centralized domain errors for the Furnarius.
 /// Strict rule: No panics (zero .unwrap() / .expect() in production paths).
 #[derive(Debug, Error)]
 pub enum AppError {

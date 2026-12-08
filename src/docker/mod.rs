@@ -971,7 +971,7 @@ mod tests {
         let env_vars = HashMap::new();
         let result = docker
             .create_game_container(ContainerDeployConfig {
-                name: "hornero-test",
+                name: "furnarius-test",
                 image: "Not A Valid Image",
                 ports: &[],
                 env_vars: &env_vars,

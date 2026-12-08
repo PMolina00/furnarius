@@ -20,7 +20,7 @@ pub const GENERATED_SECRET_BYTES: usize = 64;
 /// Default location of the persisted secret, relative to the working directory (like the rest of `data/`).
 pub const DEFAULT_SECRET_FILE: &str = "data/jwt_secret";
 
-pub(crate) const TOO_SHORT_MSG: &str = "JWT_SECRET is set but too short: it must be at least 32 bytes (for example `openssl rand -hex 32`). Unset it to let Hornero generate and store one in data/jwt_secret.";
+pub(crate) const TOO_SHORT_MSG: &str = "JWT_SECRET is set but too short: it must be at least 32 bytes (for example `openssl rand -hex 32`). Unset it to let Furnarius generate and store one in data/jwt_secret.";
 
 /// Precomputed HMAC keys for signing and verifying session tokens.
 /// Intentionally not `Debug`, so the key material can never end up in logs.
@@ -236,7 +236,7 @@ mod tests {
     impl TestDir {
         fn new() -> Self {
             let dir =
-                std::env::temp_dir().join(format!("hornero-jwt-test-{}", uuid::Uuid::new_v4()));
+                std::env::temp_dir().join(format!("furnarius-jwt-test-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(&dir).unwrap();
             Self(dir)
         }

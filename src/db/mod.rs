@@ -44,7 +44,7 @@ async fn connect(database_url: &str) -> Result<DbPool, AppError> {
 }
 
 /// Applies every pending migration. Fails (and the daemon does not start) when the database was migrated by a
-/// newer Hornero or when a released migration was modified.
+/// newer Furnarius or when a released migration was modified.
 async fn run_migrations(pool: &DbPool) -> Result<(), AppError> {
     migrations::apply_migrations(pool, migrations::MIGRATIONS).await?;
     info!("Database schema is up to date");
@@ -340,7 +340,7 @@ mod tests {
 
         expect_config_error(
             run_migrations(&pool).await,
-            "Database schema version 9999 is newer than this Hornero build supports",
+            "Database schema version 9999 is newer than this Furnarius build supports",
         );
     }
 

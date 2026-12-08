@@ -1,5 +1,5 @@
 # Throwaway feasibility check for C17; lives only on the spike/fex-static branch and is never merged.
-# Question: can Hornero build a static FEX from the official upstream source, register it in binfmt_misc
+# Question: can Furnarius build a static FEX from the official upstream source, register it in binfmt_misc
 # on an ARM64 host, and run the x86_64-only Valheim image through Docker until the game is ready?
 name: FEX spike
 

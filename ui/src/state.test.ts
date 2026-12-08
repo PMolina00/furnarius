@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { UserInfo } from './types';
 
-const TOKEN_KEY = 'hornero_auth_token';
+const TOKEN_KEY = 'furnarius_auth_token';
 
 function memoryStorage(initial: Record<string, string>): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
   const items = new Map(Object.entries(initial));

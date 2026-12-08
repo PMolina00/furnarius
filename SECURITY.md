@@ -1,6 +1,6 @@
 # Security Policy
 
-Hornero controls Docker on the host it runs on, and access to the Docker API is equivalent to root access. We take security reports seriously and appreciate responsible disclosure.
+Furnarius controls Docker on the host it runs on, and access to the Docker API is equivalent to root access. We take security reports seriously and appreciate responsible disclosure.
 
 ## Supported versions
 

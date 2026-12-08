@@ -1,8 +1,8 @@
-# 🐦 Hornero
+# 🐦 Furnarius
 
 > **Ultra-lightweight, multi-arch game server manager and control panel** compiled as a single static binary in Rust with an embedded Preact SPA.
 
-[![CI](https://github.com/PMolina00/hornero/actions/workflows/ci.yml/badge.svg)](https://github.com/PMolina00/hornero/actions/workflows/ci.yml)
+[![CI](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml/badge.svg)](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Rust Version](https://img.shields.io/badge/Rust-1.80%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
 [![Preact](https://img.shields.io/badge/Frontend-Preact%20%2B%20Vite%20%2B%20TS-673ab7.svg?logo=preact)](https://preactjs.com/)
@@ -36,14 +36,16 @@
 
 ## 🎯 Descripción General
 
-**Hornero** es un panel y gestor de servidores de videojuegos (alternativa ultraligera a Pterodactyl, PufferPanel o AMP), diseñado con una obsesión por:
+**Furnarius** es un panel y gestor de servidores de videojuegos (alternativa ultraligera a Pterodactyl, PufferPanel o AMP), diseñado con una obsesión por:
 
 1. **Rendimiento extremo y consumo mínimo:** menos de **20 MB de RAM en reposo** y un único binario autocontenido.
 2. **Cero dependencias en producción:** la interfaz web (Preact + TypeScript + Vite) se embebe en el ejecutable con `rust-embed`. No requiere Node.js, Nginx ni servidores web externos.
 3. **Comunicación pura con Docker (cero shell):** toda interacción con contenedores e imágenes pasa por la API del Docker Engine mediante `bollard`. Está prohibido invocar comandos como `docker run`.
 4. **Compatibilidad entre arquitecturas:** detecta el procesador (`x86_64` o `aarch64`) y, para juegos x86 en servidores ARM, inyectará una capa de emulación (FEX-Emu) con control del modelo de memoria TSO. *En desarrollo:* hoy se detecta la arquitectura y se elige la imagen de la plantilla para cada una; la inyección de FEX-Emu todavía no está implementada.
 
-> **¿Por qué "Hornero"?** El hornero es un ave sudamericana, muy querida en Argentina, que construye con barro nidos sólidos con forma de horno. Así queremos que sea este proyecto: liviano, resistente y hecho para darle un buen hogar a cada servidor.
+> **¿Por qué "Furnarius"?** *Furnarius* es el género del hornero, un ave sudamericana, muy querida en Argentina, que construye con barro nidos sólidos con forma de horno. Así queremos que sea este proyecto: liviano, resistente y hecho para darle un buen hogar a cada servidor.
+>
+> **Nombre anterior:** hasta diciembre de 2026 el proyecto se llamó **Hornero** (repositorio `PMolina00/hornero`). Se renombró antes de su publicación para evitar confusiones con otros proyectos que usan ese nombre; el binario, las rutas (`/etc/furnarius`, `/var/lib/furnarius`), el servicio de systemd y las variables `FURNARIUS_*` cambiaron en consecuencia.
 
 ---
 
@@ -52,7 +54,7 @@
 * 🚀 **Binario estático único:** un solo ejecutable, sin librerías dinámicas ni runtimes externos.
 * 👻 **Modo demonio:** se ejecuta en segundo plano (`--daemon` / `start`) y se gestiona con `status` y `stop`.
 * 🔑 **Autenticación:** contraseñas con **Argon2id** (en `spawn_blocking` para no frenar el runtime async) y sesiones con **JWT** que expiran a las 24 h. Toda la API requiere sesión salvo `/api/health` (solo devuelve el estado; consulta Docker con un límite de 2 s y cachea el resultado 5 s) y `/api/auth/login`. Las rutas `/api/...` desconocidas devuelven un 404 en JSON.
-* 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria que no se muestra en consola: se guarda en `data/initial_credentials.txt`, legible solo por tu usuario. `hornero reset-password` permite recuperar el acceso.
+* 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria que no se muestra en consola: se guarda en `data/initial_credentials.txt`, legible solo por tu usuario. `furnarius reset-password` permite recuperar el acceso.
 * 👥 **Roles:**
   * `admin`: acceso total, incluida la gestión de usuarios.
   * `editor`: despliega, inicia, detiene y reinicia servidores, usa la consola y ve las plantillas y la información del sistema. No puede eliminar servidores, recargar plantillas ni gestionar usuarios.
@@ -60,7 +62,7 @@
 * 📥 **Auto-pull de imágenes:** si la imagen de la plantilla no existe localmente, se descarga del registro (GHCR, Docker Hub) antes de crear el contenedor.
 * 📊 **Límites de recursos estrictos:** cada contenedor se crea con límite duro de RAM y `cpu_shares`.
 * ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat (detección de conexiones caídas en ambos extremos) y reconexión automática; si el servidor se detiene, la consola lo indica y ofrece reconectar. Los comandos que escribes se envían a la entrada estándar (stdin) del juego (máx. 2048 bytes); los juegos que no leen stdin (p. ej. Valheim) los ignoran.
-* 🔄 **Estado sincronizado con Docker en tiempo real** mediante su flujo de eventos (sin *polling*): si un contenedor se cae, se reinicia o lo detienes fuera de Hornero, el panel lo refleja; se guarda el código de salida y un fallo se muestra como «Error (código N)».
+* 🔄 **Estado sincronizado con Docker en tiempo real** mediante su flujo de eventos (sin *polling*): si un contenedor se cae, se reinicia o lo detienes fuera de Furnarius, el panel lo refleja; se guarda el código de salida y un fallo se muestra como «Error (código N)».
 * 📦 **Motor de plantillas agnóstico:** cada juego se define en un YAML dentro de `templates/`, sin recompilar el núcleo.
 * 🖥️ **Panel web moderno:** tema oscuro, navegación lateral, estados claros, filtros y vista móvil.
 
@@ -69,7 +71,7 @@
 ## 🏛️ Arquitectura del Proyecto
 
 ```text
-hornero/
+furnarius/
 ├── Cargo.toml                    # Paquete Rust y dependencias
 ├── migrations/                   # Migraciones SQL versionadas (se aplican al iniciar)
 ├── src/                          # Backend en Rust
@@ -120,20 +122,20 @@ hornero/
 En Ubuntu o Debian con systemd, en `x86_64` o `aarch64` (por ejemplo, Oracle Cloud Ampere):
 
 ```bash
-curl -fsSL https://github.com/PMolina00/hornero/releases/latest/download/install.sh | sudo sh
+curl -fsSL https://github.com/PMolina00/furnarius/releases/latest/download/install.sh | sudo sh
 # Una versión concreta o una pre-release:
-curl -fsSL https://github.com/PMolina00/hornero/releases/download/v0.2.0-rc.1/install.sh | sudo HORNERO_VERSION=v0.2.0-rc.1 sh
+curl -fsSL https://github.com/PMolina00/furnarius/releases/download/v0.2.0-rc.1/install.sh | sudo FURNARIUS_VERSION=v0.2.0-rc.1 sh
 ```
 
 El instalador:
 
 1. Instala Docker Engine desde el repositorio apt oficial de Docker, si no está instalado.
-2. Crea el usuario de sistema `hornero` y lo agrega al grupo `docker`. **Ese grupo equivale a acceso root al host.**
+2. Crea el usuario de sistema `furnarius` y lo agrega al grupo `docker`. **Ese grupo equivale a acceso root al host.**
 3. Descarga el binario estático de tu arquitectura y verifica su SHA-256 contra `SHA256SUMS`.
-4. Copia las plantillas a `/usr/share/hornero/templates`. La configuración queda en `/etc/hornero/hornero.env` (permisos `0640`) y los datos en `/var/lib/hornero`.
-5. Instala y arranca el servicio `hornero` de systemd, con endurecimiento: `NoNewPrivileges`, `ProtectSystem=strict`, etc.
+4. Copia las plantillas a `/usr/share/furnarius/templates`. La configuración queda en `/etc/furnarius/furnarius.env` (permisos `0640`) y los datos en `/var/lib/furnarius`.
+5. Instala y arranca el servicio `furnarius` de systemd, con endurecimiento: `NoNewPrivileges`, `ProtectSystem=strict`, etc.
 
-Para actualizar, vuelve a ejecutarlo: reemplaza el binario y las plantillas y conserva la configuración y los datos. La contraseña inicial queda en `/var/lib/hornero/data/initial_credentials.txt`. Los logs se ven con `journalctl -u hornero -f`.
+Para actualizar, vuelve a ejecutarlo: reemplaza el binario y las plantillas y conserva la configuración y los datos. La contraseña inicial queda en `/var/lib/furnarius/data/initial_credentials.txt`. Los logs se ven con `journalctl -u furnarius -f`.
 
 Abre el puerto del panel (8080/tcp por defecto) y los de cada juego en el firewall. En Oracle Cloud hace falta abrirlos en dos lugares: en la *security list* de la VCN y en las reglas `iptables` de la propia imagen de Ubuntu.
 
@@ -145,27 +147,27 @@ Abre el puerto del panel (8080/tcp por defecto) y los de cada juego en el firewa
 
 ```powershell
 # Iniciar en segundo plano (libera la terminal)
-.\target\release\hornero.exe --daemon      # Linux: ./target/release/hornero --daemon
+.\target\release\furnarius.exe --daemon      # Linux: ./target/release/furnarius --daemon
 
 # Consultar el estado / detener (parada ordenada, espera hasta 30 s)
-.\target\release\hornero.exe status
-.\target\release\hornero.exe stop
+.\target\release\furnarius.exe status
+.\target\release\furnarius.exe stop
 
 # Ejecutar en primer plano (logs en consola)
-.\target\release\hornero.exe
+.\target\release\furnarius.exe
 
 # Restablecer la contraseña de admin: aleatoria (se guarda en data/initial_credentials.txt)...
-.\target\release\hornero.exe reset-password
+.\target\release\furnarius.exe reset-password
 # ...o la que indiques por entrada estándar (12 a 128 caracteres; no queda en el historial ni en la lista de procesos)
-'mi-clave-secreta-larga' | .\target\release\hornero.exe reset-password --stdin
-# Linux: printf %s "$PW" | ./target/release/hornero reset-password --stdin
+'mi-clave-secreta-larga' | .\target\release\furnarius.exe reset-password --stdin
+# Linux: printf %s "$PW" | ./target/release/furnarius reset-password --stdin
 ```
 
-Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` **no se muestra en consola**: se guarda en `data/initial_credentials.txt` con permisos `0600` (solo en Linux/macOS; en Windows el archivo hereda los permisos de la carpeta `data/`). Inicia sesión, cámbiala y borra ese archivo; mientras exista, Hornero mostrará un aviso en cada arranque.
+Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` **no se muestra en consola**: se guarda en `data/initial_credentials.txt` con permisos `0600` (solo en Linux/macOS; en Windows el archivo hereda los permisos de la carpeta `data/`). Inicia sesión, cámbiala y borra ese archivo; mientras exista, Furnarius mostrará un aviso en cada arranque.
 
 `reset-password` sin opciones genera una contraseña nueva y la escribe en ese mismo archivo. Con `--stdin` lee la primera línea de la entrada estándar (12 a 128 caracteres) y no la imprime; una contraseña como argumento (`reset-password clave`) se rechaza para que no quede en el historial de la terminal. En ambos casos la cuenta `admin` recupera el rol de administrador.
 
-`stop` y `status` hablan con el demonio por un canal de control local (socket Unix `data/hornero.sock` en Linux, tubería con nombre en Windows) autenticado con un token guardado en `data/hornero.control`; no se lanzan procesos externos (`kill`, `taskkill`). Solo puede haber un demonio por directorio de trabajo.
+`stop` y `status` hablan con el demonio por un canal de control local (socket Unix `data/furnarius.sock` en Linux, tubería con nombre en Windows) autenticado con un token guardado en `data/furnarius.control`; no se lanzan procesos externos (`kill`, `taskkill`). Solo puede haber un demonio por directorio de trabajo.
 
 ---
 
@@ -176,13 +178,13 @@ Todo se configura con variables de entorno:
 | Variable | Por defecto | Descripción |
 |---|---|---|
 | `PORT` | `8080` | Puerto HTTP del panel. |
-| `DATABASE_URL` | `sqlite:data/hornero.db` | Base de datos SQLite. |
+| `DATABASE_URL` | `sqlite:data/furnarius.db` | Base de datos SQLite. |
 | `TEMPLATES_DIR` | `templates` | Carpeta de plantillas YAML. |
-| `JWT_SECRET` | generada | Clave para firmar las sesiones, de al menos 32 bytes (por ejemplo, `openssl rand -hex 32`). Si no la defines, en el primer inicio se genera una aleatoria y se guarda en `data/jwt_secret` (permisos `0600` en Linux; en Windows hereda los permisos de la carpeta `data/`). Si la defines con menos de 32 bytes, o si `data/jwt_secret` está vacío o dañado, Hornero no arranca. |
-| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional, 12–128 caracteres; si es más corta, Hornero no arranca, aunque el `admin` ya exista: quítala del entorno una vez creada la cuenta). |
-| `RUST_LOG` | `hornero=info` | Nivel de logs. |
+| `JWT_SECRET` | generada | Clave para firmar las sesiones, de al menos 32 bytes (por ejemplo, `openssl rand -hex 32`). Si no la defines, en el primer inicio se genera una aleatoria y se guarda en `data/jwt_secret` (permisos `0600` en Linux; en Windows hereda los permisos de la carpeta `data/`). Si la defines con menos de 32 bytes, o si `data/jwt_secret` está vacío o dañado, Furnarius no arranca. |
+| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional, 12–128 caracteres; si es más corta, Furnarius no arranca, aunque el `admin` ya exista: quítala del entorno una vez creada la cuenta). |
+| `RUST_LOG` | `furnarius=info` | Nivel de logs. |
 
-Al iniciar, Hornero aplica las migraciones pendientes de `migrations/` sobre la base existente sin perder datos. Si la base fue actualizada por una versión más nueva de Hornero, o si una migración ya publicada fue modificada, no arranca: no hay vuelta atrás, así que haz una copia de `data/` antes de actualizar. Para contribuir: nunca se edita una migración publicada; los cambios de esquema van en un archivo nuevo con el siguiente número.
+Al iniciar, Furnarius aplica las migraciones pendientes de `migrations/` sobre la base existente sin perder datos. Si la base fue actualizada por una versión más nueva de Furnarius, o si una migración ya publicada fue modificada, no arranca: no hay vuelta atrás, así que haz una copia de `data/` antes de actualizar. Para contribuir: nunca se edita una migración publicada; los cambios de esquema van en un archivo nuevo con el siguiente número.
 
 ---
 
@@ -199,7 +201,7 @@ cd ..
 cargo build --release --locked
 ```
 
-El ejecutable queda en `target/release/hornero(.exe)`.
+El ejecutable queda en `target/release/furnarius(.exe)`.
 
 ---
 
@@ -273,12 +275,12 @@ security:
 
 **Borrado.** Al borrar un servidor, si Docker no puede eliminar el contenedor, el servidor no se borra y se muestra el error (reintenta cuando Docker responda). Si falla el guardado de un servidor recién desplegado, su contenedor se elimina para no dejar puertos ocupados.
 
-**Datos del mundo al borrar.** El diálogo de borrado ofrece la casilla «Borrar también los datos del mundo», desmarcada por defecto. Sin marcarla, el contenedor se elimina pero sus volúmenes anónimos de Docker (donde imágenes como la de Minecraft guardan el mundo, normalmente en `/var/lib/docker/volumes/<id>/_data`) se conservan. Marcándola se eliminan junto con el contenedor y la acción es permanente; si el contenedor ya no existía en Docker no hay nada que borrar por esa vía y la interfaz lo avisa. Hornero no crea volúmenes con nombre ni montajes del host, así que esta opción solo afecta a los volúmenes anónimos del contenedor.
+**Datos del mundo al borrar.** El diálogo de borrado ofrece la casilla «Borrar también los datos del mundo», desmarcada por defecto. Sin marcarla, el contenedor se elimina pero sus volúmenes anónimos de Docker (donde imágenes como la de Minecraft guardan el mundo, normalmente en `/var/lib/docker/volumes/<id>/_data`) se conservan. Marcándola se eliminan junto con el contenedor y la acción es permanente; si el contenedor ya no existía en Docker no hay nada que borrar por esa vía y la interfaz lo avisa. Furnarius no crea volúmenes con nombre ni montajes del host, así que esta opción solo afecta a los volúmenes anónimos del contenedor.
 
 Para ver los volúmenes de un servidor antes de borrarlo (`<8 hex>` son los 8 primeros caracteres del UUID del servidor):
 
 ```bash
-docker inspect hornero-<8 hex> --format '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}'
+docker inspect furnarius-<8 hex> --format '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}'
 ```
 
 Para limpiar a mano los datos que quedaron tras borrar sin la casilla, lista los volúmenes huérfanos con `docker volume ls -f dangling=true` y elimina el que corresponda con `docker volume rm <nombre>`. Evita `docker volume prune`: borra también los volúmenes sin uso de otras aplicaciones.
@@ -299,8 +301,8 @@ Para limpiar a mano los datos que quedaron tras borrar sin la casilla, lista los
 
 ```bash
 # Fork en GitHub, luego:
-git clone https://github.com/<tu-usuario>/hornero.git
-cd hornero
+git clone https://github.com/<tu-usuario>/furnarius.git
+cd furnarius
 git checkout -b fix/descripcion-corta        # tipo/descripcion: feat, fix, docs, refactor…
 
 # … cambios …

@@ -8,7 +8,7 @@ Instructions for AI coding agents (Codex, Cursor, Claude Code, Copilot agent, Ge
 
 ## Project in one paragraph
 
-Hornero is an ultra-lightweight game server manager: a Rust daemon (Axum + Tokio + `bollard` for the Docker API + SQLite via `sqlx`) that compiles into a single static binary with a Preact + TypeScript + Vite SPA embedded through `rust-embed`. It runs x86_64 games on ARM64 hosts through FEX-Emu. Games are described by YAML templates in `templates/`.
+Furnarius is an ultra-lightweight game server manager: a Rust daemon (Axum + Tokio + `bollard` for the Docker API + SQLite via `sqlx`) that compiles into a single static binary with a Preact + TypeScript + Vite SPA embedded through `rust-embed`. It runs x86_64 games on ARM64 hosts through FEX-Emu. Games are described by YAML templates in `templates/`.
 
 ## Layout
 

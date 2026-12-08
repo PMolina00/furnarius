@@ -44,7 +44,7 @@ jobs:
         include:
           - arch: x86_64
             runner: ubuntu-latest
-          # Hornero targets aarch64 hosts (Oracle Ampere, Raspberry Pi), so the suite also runs natively on ARM.
+          # Furnarius targets aarch64 hosts (Oracle Ampere, Raspberry Pi), so the suite also runs natively on ARM.
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}

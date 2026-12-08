@@ -33,7 +33,7 @@ export function LoginPage() {
             <Icon name="nest" className="h-5 w-5" />
           </span>
           <div className="leading-tight">
-            <h1 className="text-base font-bold text-fg">Hornero</h1>
+            <h1 className="text-base font-bold text-fg">Furnarius</h1>
             <p className="text-xs text-muted">Inicia sesión en el panel</p>
           </div>
         </div>
@@ -76,7 +76,7 @@ export function LoginPage() {
           <Icon name="key" className="mt-0.5 h-3.5 w-3.5" />
           <span>
             Primer acceso: <span className="font-mono text-fg-2">data/initial_credentials.txt</span>. Para regenerarla:{' '}
-            <span className="font-mono text-fg-2">hornero reset-password</span>
+            <span className="font-mono text-fg-2">furnarius reset-password</span>
           </span>
         </p>
       </form>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, api, onSessionExpired } from './api';
 
-const TOKEN_KEY = 'hornero_auth_token';
+const TOKEN_KEY = 'furnarius_auth_token';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });

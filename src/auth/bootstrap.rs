@@ -240,7 +240,7 @@ fn credentials_access_note() -> &'static str {
 /// Contents of the credentials file, including the instruction to delete it.
 fn credentials_file_contents(username: &str, password: &str, generated_at: &str) -> String {
     format!(
-        "Hornero administrator credentials\n\
+        "Furnarius administrator credentials\n\
          Username: {username}\n\
          Password: {password}\n\
          Generated: {generated_at}\n\
@@ -270,7 +270,7 @@ mod tests {
     use crate::server::test_support::{insert_user_with_password_hash, run_test_in_child, TestDir};
 
     /// Set only in the child process started by `first_boot_never_prints_the_password_to_stdout`.
-    const STDOUT_PROBE_ENV: &str = "HORNERO_TEST_STDOUT_PROBE_DIR";
+    const STDOUT_PROBE_ENV: &str = "FURNARIUS_TEST_STDOUT_PROBE_DIR";
     const PROVIDED_PASSWORD: &str = "provided-password-1";
     const PANEL_PORT: u16 = 9123;
 

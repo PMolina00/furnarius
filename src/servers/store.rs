@@ -291,7 +291,7 @@ pub async fn container_ids(db: &DbPool) -> Result<Vec<String>, AppError> {
 }
 
 /// Applies a status change to the server owning `container_id`; returns whether a row changed. Containers not
-/// managed by Hornero and unchanged values are no-ops, so `updated_at` only moves on real changes.
+/// managed by Furnarius and unchanged values are no-ops, so `updated_at` only moves on real changes.
 pub async fn apply_status_change(
     db: &DbPool,
     container_id: &str,

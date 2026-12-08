@@ -1,4 +1,4 @@
-//! Command line of the `hornero` binary: running the daemon (foreground or background), `stop`, `status` and
+//! Command line of the `furnarius` binary: running the daemon (foreground or background), `stop`, `status` and
 //! `reset-password`.
 
 use std::io::BufRead;
@@ -14,9 +14,9 @@ use crate::startup::{database_url_from_env, port_from_env, run_daemon, StartupCo
 
 /// Longest password line `reset-password --stdin` reads. The policy maximum is far lower; this only bounds memory.
 const MAX_STDIN_PASSWORD_BYTES: usize = 4096;
-/// How long `hornero --daemon` waits for the background process to answer before giving up.
+/// How long `furnarius --daemon` waits for the background process to answer before giving up.
 const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long `hornero stop` waits for the daemon to finish shutting down.
+/// How long `furnarius stop` waits for the daemon to finish shutting down.
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -52,10 +52,10 @@ pub fn parse_command(args: &[String]) -> Result<Command, AppError> {
         ["reset-password"] => Ok(Command::ResetPassword(PasswordInput::Generate)),
         ["reset-password", "--stdin"] => Ok(Command::ResetPassword(PasswordInput::Stdin)),
         ["reset-password", _] => Err(AppError::BadRequest(
-            "A password on the command line is not accepted (it would stay in the shell history); pipe it to `hornero reset-password --stdin` instead".into(),
+            "A password on the command line is not accepted (it would stay in the shell history); pipe it to `furnarius reset-password --stdin` instead".into(),
         )),
         _ => Err(AppError::BadRequest(
-            "Unknown command or arguments; run `hornero --help`".into(),
+            "Unknown command or arguments; run `furnarius --help`".into(),
         )),
     }
 }
@@ -127,7 +127,7 @@ async fn start_in_background() -> Result<(), AppError> {
     let config = StartupConfig::from_env()?;
     if let Some(pid) = control::send(ControlRequest::Status).await? {
         return Err(AppError::Config(format!(
-            "Hornero is already running in this directory (PID {pid})"
+            "Furnarius is already running in this directory (PID {pid})"
         )));
     }
 
@@ -139,13 +139,13 @@ async fn start_in_background() -> Result<(), AppError> {
         }
         if child.try_wait()?.is_some() {
             return Err(AppError::Config(
-                "The background process stopped while starting; run `hornero` in the foreground to see why"
+                "The background process stopped while starting; run `furnarius` in the foreground to see why"
                     .into(),
             ));
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(AppError::Config(format!(
-                "Hornero did not answer within {} seconds; run `hornero` in the foreground to see why",
+                "Furnarius did not answer within {} seconds; run `furnarius` in the foreground to see why",
                 DAEMON_START_TIMEOUT.as_secs()
             )));
         }
@@ -153,11 +153,11 @@ async fn start_in_background() -> Result<(), AppError> {
     };
 
     println!("\n{}", "=".repeat(72));
-    println!(" [+] Hornero iniciado en segundo plano exitosamente.");
+    println!(" [+] Furnarius iniciado en segundo plano exitosamente.");
     println!(" [+] PID del proceso: {pid}");
     println!(" [+] Panel Web: http://localhost:{}", config.port);
     println!(" [+] La terminal ha sido liberada para su uso normal.");
-    println!(" [+] Para detener el demonio ejecute: hornero stop");
+    println!(" [+] Para detener el demonio ejecute: furnarius stop");
     println!("{}\n", "=".repeat(72));
     Ok(())
 }
@@ -188,42 +188,42 @@ fn spawn_worker() -> Result<std::process::Child, AppError> {
 async fn stop_daemon() -> Result<(), AppError> {
     let Some(pid) = control::send(ControlRequest::Stop).await? else {
         control::clear_runtime_files().await?;
-        println!("[-] Hornero no está ejecutándose en segundo plano.");
+        println!("[-] Furnarius no está ejecutándose en segundo plano.");
         return Ok(());
     };
 
-    println!("[*] Deteniendo Hornero (PID: {pid})...");
+    println!("[*] Deteniendo Furnarius (PID: {pid})...");
     let deadline = tokio::time::Instant::now() + STOP_TIMEOUT;
     while control::send(ControlRequest::Status).await?.is_some() {
         if tokio::time::Instant::now() >= deadline {
             return Err(AppError::Config(format!(
-                "Hornero (PID {pid}) did not stop within {} seconds",
+                "Furnarius (PID {pid}) did not stop within {} seconds",
                 STOP_TIMEOUT.as_secs()
             )));
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }
-    println!("[+] Hornero (PID: {pid}) detenido correctamente.");
+    println!("[+] Furnarius (PID: {pid}) detenido correctamente.");
     Ok(())
 }
 
 async fn print_status() -> Result<(), AppError> {
     match control::send(ControlRequest::Status).await? {
-        Some(pid) => println!("[+] Hornero en ejecución con PID: {pid}"),
-        None => println!("[-] Hornero no está ejecutándose en segundo plano."),
+        Some(pid) => println!("[+] Furnarius en ejecución con PID: {pid}"),
+        None => println!("[-] Furnarius no está ejecutándose en segundo plano."),
     }
     Ok(())
 }
 
 fn print_help() {
-    println!("Hornero CLI");
+    println!("Furnarius CLI");
     println!("Uso:");
-    println!("  hornero                         Ejecuta en primer plano (foreground)");
-    println!("  hornero --daemon                Ejecuta como demonio en segundo plano (libera la consola)");
-    println!("  hornero stop                    Detiene el demonio de forma ordenada");
-    println!("  hornero status                  Consulta el estado del demonio");
-    println!("  hornero reset-password          Genera una contraseña nueva para admin (se guarda en data/initial_credentials.txt)");
-    println!("  hornero reset-password --stdin  Lee la contraseña de admin de la entrada estándar (12 a 128 caracteres)");
+    println!("  furnarius                         Ejecuta en primer plano (foreground)");
+    println!("  furnarius --daemon                Ejecuta como demonio en segundo plano (libera la consola)");
+    println!("  furnarius stop                    Detiene el demonio de forma ordenada");
+    println!("  furnarius status                  Consulta el estado del demonio");
+    println!("  furnarius reset-password          Genera una contraseña nueva para admin (se guarda en data/initial_credentials.txt)");
+    println!("  furnarius reset-password --stdin  Lee la contraseña de admin de la entrada estándar (12 a 128 caracteres)");
 }
 
 #[cfg(test)]

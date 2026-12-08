@@ -11,7 +11,7 @@ import {
   UserInfo,
 } from './types';
 
-const TOKEN_KEY = 'hornero_auth_token';
+const TOKEN_KEY = 'furnarius_auth_token';
 
 export const getStoredToken = (): string | null => {
   return localStorage.getItem(TOKEN_KEY);

@@ -35,11 +35,11 @@ $env:PORT = "$port"
 $env:DATABASE_URL = "sqlite:$testDb"
 $env:ADMIN_PASSWORD = "test_password_123"
 $env:TEMPLATES_DIR = "templates"
-$env:RUST_LOG = "hornero=info"
+$env:RUST_LOG = "furnarius=info"
 
-$binPath = "target/release/hornero.exe"
+$binPath = "target/release/furnarius.exe"
 if (-not (Test-Path $binPath)) {
-    $binPath = "target/debug/hornero.exe"
+    $binPath = "target/debug/furnarius.exe"
 }
 Write-Host "[1/31] Spawning $binPath on port $port..." -ForegroundColor Yellow
 $process = Start-Process -FilePath $binPath -PassThru -NoNewWindow
@@ -60,7 +60,7 @@ for ($i = 0; $i -lt 30; $i++) {
 
 if (-not $connected) {
     Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
-    throw "Fatal: hornero failed to start or listen on port $port within 6 seconds."
+    throw "Fatal: furnarius failed to start or listen on port $port within 6 seconds."
 }
 
 Write-Host "-> Daemon is online and listening!" -ForegroundColor Green
@@ -69,7 +69,7 @@ try {
     # Test 1: Embedded Frontend SPA
     Write-Host "[2/31] Testing Embedded Frontend SPA (GET /)..." -ForegroundColor Yellow
     $res = Invoke-WebRequest -Uri "$baseUrl/" -UseBasicParsing
-    if ($res.StatusCode -ne 200 -or -not ($res.Content -like "*Hornero*")) {
+    if ($res.StatusCode -ne 200 -or -not ($res.Content -like "*Furnarius*")) {
         throw "Failed: Embedded frontend did not return expected HTML"
     }
     Write-Host "-> OK: Status $($res.StatusCode), Embedded HTML served from binary memory." -ForegroundColor Green
@@ -77,7 +77,7 @@ try {
     # Test 2: SPA Client-side Route Fallback
     Write-Host "[3/31] Testing SPA Client Routing Fallback (GET /dashboard/servers)..." -ForegroundColor Yellow
     $res = Invoke-WebRequest -Uri "$baseUrl/dashboard/servers" -UseBasicParsing
-    if ($res.StatusCode -ne 200 -or -not ($res.Content -like "*Hornero*")) {
+    if ($res.StatusCode -ne 200 -or -not ($res.Content -like "*Furnarius*")) {
         throw "Failed: SPA fallback routing failed"
     }
     Write-Host "-> OK: Status $($res.StatusCode), Fallback routed correctly to index.html." -ForegroundColor Green
@@ -393,21 +393,21 @@ try {
     }
     Write-Host "-> OK: Deleting an unknown server with delete_data=true answers 404." -ForegroundColor Green
 
-    # Test 29: `hornero stop` shuts the daemon down in an orderly way and removes its runtime files
-    Write-Host "[31/31] Testing graceful stop (hornero stop, exit code 0, runtime files removed)..." -ForegroundColor Yellow
+    # Test 29: `furnarius stop` shuts the daemon down in an orderly way and removes its runtime files
+    Write-Host "[31/31] Testing graceful stop (furnarius stop, exit code 0, runtime files removed)..." -ForegroundColor Yellow
     & $binPath stop
     if ($LASTEXITCODE -ne 0) {
-        throw "Failed: 'hornero stop' exited with code $LASTEXITCODE"
+        throw "Failed: 'furnarius stop' exited with code $LASTEXITCODE"
     }
     if (-not $process.WaitForExit(30000)) {
-        throw "Failed: the daemon did not exit within 30 seconds of 'hornero stop'"
+        throw "Failed: the daemon did not exit within 30 seconds of 'furnarius stop'"
     }
     if ($process.ExitCode -ne 0) {
-        throw "Failed: the daemon exited with code $($process.ExitCode) after 'hornero stop'"
+        throw "Failed: the daemon exited with code $($process.ExitCode) after 'furnarius stop'"
     }
-    foreach ($runtimeFile in @("data/hornero.pid", "data/hornero.control")) {
+    foreach ($runtimeFile in @("data/furnarius.pid", "data/furnarius.control")) {
         if (Test-Path $runtimeFile) {
-            throw "Failed: $runtimeFile still exists after 'hornero stop'"
+            throw "Failed: $runtimeFile still exists after 'furnarius stop'"
         }
     }
     Write-Host "-> OK: stop exited 0, the daemon exited 0 and its pid/control files are gone." -ForegroundColor Green

@@ -434,7 +434,7 @@ mod tests {
         assert!(!emulation.tso_enabled);
         assert_eq!(
             emulation.rootfs_path.as_deref(),
-            Some("/var/lib/hornero/rootfs/ubuntu-x86_64")
+            Some("/var/lib/furnarius/rootfs/ubuntu-x86_64")
         );
         let ports: Vec<_> = t
             .ports

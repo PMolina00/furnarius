@@ -35,7 +35,7 @@ use crate::servers;
 use crate::templates::TemplateManager;
 
 const DEFAULT_PORT: u16 = 8080;
-const DEFAULT_DATABASE_URL: &str = "sqlite:data/hornero.db";
+const DEFAULT_DATABASE_URL: &str = "sqlite:data/furnarius.db";
 const DEFAULT_TEMPLATES_DIR: &str = "templates";
 
 /// After a stop request, how long open connections (such as live consoles) get to finish before the daemon
@@ -132,11 +132,11 @@ impl StartupConfig {
 
 /// Runs the daemon until a signal or a control `stop` arrives, then shuts down in an orderly way.
 pub async fn run_daemon(config: StartupConfig) -> Result<(), AppError> {
-    info!("Starting Hornero...");
+    info!("Starting Furnarius...");
 
     if let Some(pid) = control::send(ControlRequest::Status).await? {
         return Err(AppError::Config(format!(
-            "Hornero is already running in this directory (PID {pid})"
+            "Furnarius is already running in this directory (PID {pid})"
         )));
     }
 
@@ -157,7 +157,7 @@ pub async fn run_daemon(config: StartupConfig) -> Result<(), AppError> {
         warn!(error = %err, "Could not remove the daemon's runtime files");
     }
     outcome?;
-    info!("Hornero shut down cleanly.");
+    info!("Furnarius shut down cleanly.");
     Ok(())
 }
 
@@ -168,7 +168,7 @@ async fn serve(
 ) -> Result<(), AppError> {
     let control_task = start_control_channel(shutdown.clone()).await?;
     let outcome = run_services(config, listener, shutdown).await;
-    // Stops answering `status`, which is how `hornero stop` notices that the shutdown is finishing.
+    // Stops answering `status`, which is how `furnarius stop` notices that the shutdown is finishing.
     control_task.abort();
     outcome
 }
@@ -264,7 +264,7 @@ async fn run_services(
 
     let app = create_router(app_state);
     info!(
-        "Hornero web & API server listening on http://{}",
+        "Furnarius web & API server listening on http://{}",
         listener.local_addr()?
     );
 
@@ -385,7 +385,7 @@ mod tests {
 
         let defaults = config_from(&[]).unwrap();
         assert_eq!(defaults.port, 8080);
-        assert_eq!(defaults.database_url, "sqlite:data/hornero.db");
+        assert_eq!(defaults.database_url, "sqlite:data/furnarius.db");
         assert_eq!(defaults.templates_dir, "templates");
         assert!(defaults.jwt_env_secret.is_none() && defaults.admin_password.is_none());
     }
