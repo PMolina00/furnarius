@@ -401,10 +401,10 @@ mod tests {
         assert_eq!(t.name, "Minecraft (PaperMC)");
         assert_eq!(t.category.as_deref(), Some("Survival"));
         assert_eq!(t.architecture_native, "universal");
-        assert_eq!(t.images.amd64, "itzg/minecraft-server:java25");
+        assert_eq!(t.images.amd64, "itzg/minecraft-server:java25@sha256:b660e538bf8b25ea4a2608d667fab21e11c381cba66c85477bb466191b90f620");
         assert_eq!(
             t.images.arm64.as_deref(),
-            Some("itzg/minecraft-server:java25")
+            Some("itzg/minecraft-server:java25@sha256:b660e538bf8b25ea4a2608d667fab21e11c381cba66c85477bb466191b90f620")
         );
         let emulation = t.emulation.unwrap();
         assert_eq!(emulation.layer, "none");
