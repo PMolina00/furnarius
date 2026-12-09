@@ -155,11 +155,11 @@ async fn start_in_background() -> Result<(), AppError> {
     };
 
     println!("\n{}", "=".repeat(72));
-    println!(" [+] Furnarius iniciado en segundo plano exitosamente.");
-    println!(" [+] PID del proceso: {pid}");
-    println!(" [+] Panel Web: http://localhost:{}", config.port);
-    println!(" [+] La terminal ha sido liberada para su uso normal.");
-    println!(" [+] Para detener el demonio ejecute: furnarius stop");
+    println!(" [+] Furnarius started in the background.");
+    println!(" [+] Process PID: {pid}");
+    println!(" [+] Web panel: http://localhost:{}", config.port);
+    println!(" [+] The terminal is free to use again.");
+    println!(" [+] To stop the daemon run: furnarius stop");
     println!("{}\n", "=".repeat(72));
     // The worker logs it too, but its output is detached from this terminal.
     if let Some(message) = exposure_warning(config.bind_address) {
@@ -194,11 +194,11 @@ fn spawn_worker() -> Result<std::process::Child, AppError> {
 async fn stop_daemon() -> Result<(), AppError> {
     let Some(pid) = control::send(ControlRequest::Stop).await? else {
         control::clear_runtime_files().await?;
-        println!("[-] Furnarius no está ejecutándose en segundo plano.");
+        println!("[-] Furnarius is not running in the background.");
         return Ok(());
     };
 
-    println!("[*] Deteniendo Furnarius (PID: {pid})...");
+    println!("[*] Stopping Furnarius (PID: {pid})...");
     let deadline = tokio::time::Instant::now() + STOP_TIMEOUT;
     while control::send(ControlRequest::Status).await?.is_some() {
         if tokio::time::Instant::now() >= deadline {
@@ -209,27 +209,27 @@ async fn stop_daemon() -> Result<(), AppError> {
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }
-    println!("[+] Furnarius (PID: {pid}) detenido correctamente.");
+    println!("[+] Furnarius (PID: {pid}) stopped.");
     Ok(())
 }
 
 async fn print_status() -> Result<(), AppError> {
     match control::send(ControlRequest::Status).await? {
-        Some(pid) => println!("[+] Furnarius en ejecución con PID: {pid}"),
-        None => println!("[-] Furnarius no está ejecutándose en segundo plano."),
+        Some(pid) => println!("[+] Furnarius is running with PID: {pid}"),
+        None => println!("[-] Furnarius is not running in the background."),
     }
     Ok(())
 }
 
 fn print_help() {
     println!("Furnarius CLI");
-    println!("Uso:");
-    println!("  furnarius                         Ejecuta en primer plano (foreground)");
-    println!("  furnarius --daemon                Ejecuta como demonio en segundo plano (libera la consola)");
-    println!("  furnarius stop                    Detiene el demonio de forma ordenada");
-    println!("  furnarius status                  Consulta el estado del demonio");
-    println!("  furnarius reset-password          Genera una contraseña nueva para admin (se guarda en data/initial_credentials.txt)");
-    println!("  furnarius reset-password --stdin  Lee la contraseña de admin de la entrada estándar (12 a 128 caracteres)");
+    println!("Usage:");
+    println!("  furnarius                         Run in the foreground");
+    println!("  furnarius --daemon                Run as a background daemon (frees the terminal)");
+    println!("  furnarius stop                    Stop the daemon gracefully");
+    println!("  furnarius status                  Show the daemon status");
+    println!("  furnarius reset-password          Generate a new admin password (stored in data/initial_credentials.txt)");
+    println!("  furnarius reset-password --stdin  Read the admin password from standard input (12 to 128 characters)");
 }
 
 #[cfg(test)]
