@@ -1,343 +1,242 @@
 # 🐦 Furnarius
 
-> **Ultra-lightweight, multi-arch game server manager and control panel** compiled as a single static binary in Rust with an embedded Preact SPA.
+> **Ultra-lightweight, multi-arch game server manager and control panel**, compiled as a single static Rust binary with an embedded Preact web UI.
 
 [![CI](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml/badge.svg)](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Rust Version](https://img.shields.io/badge/Rust-1.80%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
+[![Rust Version](https://img.shields.io/badge/Rust-1.88%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
 [![Preact](https://img.shields.io/badge/Frontend-Preact%20%2B%20Vite%20%2B%20TS-673ab7.svg?logo=preact)](https://preactjs.com/)
 [![Docker API](https://img.shields.io/badge/Docker-Bollard%20(Zero%20CLI)-2496ed.svg?logo=docker)](https://github.com/fussybeaver/bollard)
-[![Architecture](https://img.shields.io/badge/Arch-x86__64%20%7C%20AArch64-blue.svg)](#-requisitos-previos)
+[![Architecture](https://img.shields.io/badge/Arch-x86__64%20%7C%20AArch64-blue.svg)](#install)
 
 > [!WARNING]
-> **Proyecto en etapa temprana (pre-1.0).** Todavía no está listo para exponerse a internet. Revisa [Seguridad](#-seguridad) y la [Hoja de ruta](#️-hoja-de-ruta) antes de usarlo en un servidor real.
+> **Early-stage project (pre-1.0).** It is not ready to be exposed to the internet yet. Read [Security](#security) and [Project status](#project-status) before using it on a real server.
+
+## Contents
+
+- [What it is](#what-it-is)
+- [Screenshots](#screenshots)
+- [Install](#install)
+- [Usage](#usage)
+- [Project status](#project-status)
+- [Contributing](#contributing) · [AI policy](#ai-policy) · [Contribuir (español)](#-cómo-contribuir)
+- [Security](#security)
+- [License](#-licencia)
+
+Further documentation: [configuration and HTTPS](docs/configuration.md) · [game templates](docs/templates.md) · [development](docs/development.md).
 
 ---
 
-## 📋 Tabla de Contenidos
+## What it is
 
-- [Descripción General](#-descripción-general)
-- [Características Principales](#-características-principales)
-- [Arquitectura del Proyecto](#️-arquitectura-del-proyecto)
-- [Requisitos Previos](#-requisitos-previos)
-- [Instalación en Linux (una línea)](#-instalación-en-linux-una-línea)
-- [Guía Rápida de Uso](#-guía-rápida-de-uso)
-- [Configuración](#️-configuración)
-- [HTTPS con reverse proxy](#-https-con-reverse-proxy)
-- [Compilación desde el Código Fuente](#️-compilación-desde-el-código-fuente)
-- [Ejecución de la Suite de Pruebas](#-ejecución-de-la-suite-de-pruebas)
-- [Sistema de Plantillas de Juegos](#-sistema-de-plantillas-de-juegos)
-- [Cómo Contribuir](#-cómo-contribuir)
-- [Código Generado o Asistido por IA](#-código-generado-o-asistido-por-ia)
-- [Contributing (English)](#contributing)
-- [AI policy (English)](#ai-policy)
-- [Seguridad](#-seguridad)
-- [Hoja de Ruta](#️-hoja-de-ruta)
-- [Licencia](#-licencia)
+**Furnarius** is a self-hosted panel to deploy and run game servers in Docker containers, a lightweight alternative to Pterodactyl, PufferPanel or AMP. It is built around four ideas:
 
----
+1. **Minimal footprint:** under **20 MB of RAM** at idle and a single self-contained binary.
+2. **No runtime dependencies:** the web UI (Preact + TypeScript + Vite) is embedded in the executable with `rust-embed`. No Node.js, Nginx or external web server.
+3. **Docker through its API only:** every container and image operation goes through the Docker Engine API via `bollard`. The daemon never runs `docker` or a shell.
+4. **Cross-architecture:** it detects the CPU (`x86_64` or `aarch64`) and picks the template image for it. For x86-only games on ARM hosts it will inject an emulation layer (FEX-Emu) with control over the TSO memory model; *in development:* FEX-Emu injection is not implemented yet.
 
-## 🎯 Descripción General
+Main features:
 
-**Furnarius** es un panel y gestor de servidores de videojuegos (alternativa ultraligera a Pterodactyl, PufferPanel o AMP), diseñado con una obsesión por:
+* 🚀 **Single static binary** with a **daemon mode** (`--daemon`, `status`, `stop`).
+* 🔑 **Authentication:** Argon2id passwords and JWT sessions that expire after 24 h. Every API route requires a session except `/api/health` and `/api/auth/login`.
+* 👥 **Roles:** `admin` (everything, including users) and `editor` (deploy, start, stop, restart, console; cannot delete servers, reload templates or manage users). The role is read from the database on every request, so deleting or demoting a user takes effect immediately.
+* 📦 **Game-agnostic templates:** each game is a YAML file in `templates/` (Minecraft Paper and Valheim included); see [docs/templates.md](docs/templates.md).
+* 📊 **Hard resource limits** on every container (memory, CPU shares, process count) and hardened containers (no privileged mode, minimal capabilities, `no-new-privileges`).
+* ⚡ **Live console over WebSocket** with binary streaming, heartbeats and automatic reconnection; commands you type go to the game's stdin.
+* 🔄 **State synced with Docker in real time** through its event stream (no polling): crashes, restarts and changes made outside Furnarius show up in the panel, with the exit code.
+* 🖥️ **Web panel:** dark theme, side navigation, clear statuses, filters, deploy wizard and mobile layout. The UI is currently in Spanish; English is on the [roadmap](#project-status).
 
-1. **Rendimiento extremo y consumo mínimo:** menos de **20 MB de RAM en reposo** y un único binario autocontenido.
-2. **Cero dependencias en producción:** la interfaz web (Preact + TypeScript + Vite) se embebe en el ejecutable con `rust-embed`. No requiere Node.js, Nginx ni servidores web externos.
-3. **Comunicación pura con Docker (cero shell):** toda interacción con contenedores e imágenes pasa por la API del Docker Engine mediante `bollard`. Está prohibido invocar comandos como `docker run`.
-4. **Compatibilidad entre arquitecturas:** detecta el procesador (`x86_64` o `aarch64`) y, para juegos x86 en servidores ARM, inyectará una capa de emulación (FEX-Emu) con control del modelo de memoria TSO. *En desarrollo:* hoy se detecta la arquitectura y se elige la imagen de la plantilla para cada una; la inyección de FEX-Emu todavía no está implementada.
-
-> **¿Por qué "Furnarius"?** *Furnarius* es el género del hornero, un ave sudamericana, muy querida en Argentina, que construye con barro nidos sólidos con forma de horno. Así queremos que sea este proyecto: liviano, resistente y hecho para darle un buen hogar a cada servidor.
+> **Why "Furnarius"?** *Furnarius* is the genus of the rufous hornero, a South American bird much loved in Argentina that builds solid, oven-shaped mud nests. That is what this project aims to be: light, sturdy and a good home for every server.
 >
-> **Nombre anterior:** hasta diciembre de 2026 el proyecto se llamó **Hornero** (repositorio `PMolina00/hornero`). Se renombró antes de su publicación para evitar confusiones con otros proyectos que usan ese nombre; el binario, las rutas (`/etc/furnarius`, `/var/lib/furnarius`), el servicio de systemd y las variables `FURNARIUS_*` cambiaron en consecuencia.
+> **Former name:** until December 2026 the project was called **Hornero** (repository `PMolina00/hornero`). It was renamed before its public release to avoid confusion with other projects using that name; the binary, paths (`/etc/furnarius`, `/var/lib/furnarius`), systemd service and `FURNARIUS_*` variables changed accordingly.
 
 ---
 
-## ✨ Características Principales
+## Screenshots
 
-* 🚀 **Binario estático único:** un solo ejecutable, sin librerías dinámicas ni runtimes externos.
-* 👻 **Modo demonio:** se ejecuta en segundo plano (`--daemon` / `start`) y se gestiona con `status` y `stop`.
-* 🔑 **Autenticación:** contraseñas con **Argon2id** (en `spawn_blocking` para no frenar el runtime async) y sesiones con **JWT** que expiran a las 24 h. Toda la API requiere sesión salvo `/api/health` (solo devuelve el estado; consulta Docker con un límite de 2 s y cachea el resultado 5 s) y `/api/auth/login`. Las rutas `/api/...` desconocidas devuelven un 404 en JSON.
-* 🛡️ **Contraseña de primer uso y reseteo por CLI:** en el primer inicio se genera una clave aleatoria que no se muestra en consola: se guarda en `data/initial_credentials.txt`, legible solo por tu usuario. `furnarius reset-password` permite recuperar el acceso.
-* 👥 **Roles:**
-  * `admin`: acceso total, incluida la gestión de usuarios.
-  * `editor`: despliega, inicia, detiene y reinicia servidores, usa la consola y ve las plantillas y la información del sistema. No puede eliminar servidores, recargar plantillas ni gestionar usuarios.
-  * El servidor comprueba el rol en cada petición leyéndolo de la base de datos: borrar o degradar a un usuario surte efecto de inmediato, aunque su sesión siga abierta.
-* 📥 **Auto-pull de imágenes:** si la imagen de la plantilla no existe localmente, se descarga del registro (GHCR, Docker Hub) antes de crear el contenedor.
-* 📊 **Límites de recursos estrictos:** cada contenedor se crea con límite duro de RAM y `cpu_shares`.
-* ⚡ **Consola en vivo por WebSocket:** logs en streaming binario con heartbeat (detección de conexiones caídas en ambos extremos) y reconexión automática; si el servidor se detiene, la consola lo indica y ofrece reconectar. Los comandos que escribes se envían a la entrada estándar (stdin) del juego (máx. 2048 bytes); los juegos que no leen stdin (p. ej. Valheim) los ignoran.
-* 🔄 **Estado sincronizado con Docker en tiempo real** mediante su flujo de eventos (sin *polling*): si un contenedor se cae, se reinicia o lo detienes fuera de Furnarius, el panel lo refleja; se guarda el código de salida y un fallo se muestra como «Error (código N)».
-* 📦 **Motor de plantillas agnóstico:** cada juego se define en un YAML dentro de `templates/`, sin recompilar el núcleo.
-* 🖥️ **Panel web moderno:** tema oscuro, navegación lateral, estados claros, filtros y vista móvil.
+Generated from the real UI with invented demo data by [`scripts/screenshots/run.sh`](scripts/screenshots/README.md).
+
+| Servers | Server detail |
+|---|---|
+| ![Server list with four demo servers](docs/screenshots/servers.png) | ![Detail page of a demo Valheim server](docs/screenshots/server-detail.png) |
+| **Deploy wizard** | **Templates** |
+| ![Deploy wizard, game step](docs/screenshots/deploy-wizard.png) | ![Template catalogue](docs/screenshots/templates.png) |
 
 ---
 
-## 🏛️ Arquitectura del Proyecto
+## Install
 
-```text
-furnarius/
-├── Cargo.toml                    # Paquete Rust y dependencias
-├── migrations/                   # Migraciones SQL versionadas (se aplican al iniciar)
-├── src/                          # Backend en Rust
-│   ├── main.rs                   # Entrypoint, CLI, modo demonio y apagado limpio
-│   ├── arch/                     # Detección de arquitectura (x86_64 / aarch64)
-│   ├── auth/                     # Argon2id, JWT y endpoints de usuarios
-│   ├── db/                       # SQLite embebido con SQLx
-│   ├── docker/                   # Ciclo de vida de contenedores con Bollard
-│   ├── error.rs                  # Errores tipados (thiserror)
-│   ├── server/                   # Router Axum y servido de la SPA embebida
-│   ├── servers/                  # Endpoints de instancias de juego y sincronización de estado con Docker
-│   ├── templates/                # Carga y resolución de plantillas YAML
-│   └── ws/                       # Consola en vivo por WebSocket
-├── ui/                           # Frontend SPA en Preact
-│   ├── tailwind.config.js        # Tokens del sistema de diseño
-│   └── src/
-│       ├── App.tsx               # Layout y rutas
-│       ├── api.ts                # Cliente REST tipado
-│       ├── state.ts              # Estado global con @preact/signals
-│       ├── components/           # Componentes compartidos (tabla, modales, badges…)
-│       └── pages/                # Servidores, Plantillas, Usuarios, Cuenta, Sistema
-├── templates/                    # Plantillas de juegos (Minecraft Paper, Valheim)
-├── scripts/test_e2e.ps1          # Pruebas End-to-End
-├── .github/                      # CI, Dependabot, plantillas de PR e issues, CODEOWNERS
-├── rules.md                      # Reglas de ingeniería y política de IA (obligatorio)
-├── AGENTS.md / CLAUDE.md         # Puentes para que las herramientas de IA lean rules.md
-├── SECURITY.md                   # Cómo reportar vulnerabilidades
-├── CODE_OF_CONDUCT.md            # Código de conducta
-└── LICENSE / NOTICE              # Apache License 2.0
-```
+On Ubuntu or Debian with systemd, on `x86_64` or `aarch64`:
+
+1. **Run the installer** (as root):
+
+   ```bash
+   curl -fsSL https://github.com/PMolina00/furnarius/releases/latest/download/install.sh | sudo sh
+   ```
+
+   A specific version or pre-release: `curl -fsSL https://github.com/PMolina00/furnarius/releases/download/<tag>/install.sh | sudo FURNARIUS_VERSION=<tag> sh`.
+
+2. **Open an SSH tunnel** from your computer (the panel only listens on `127.0.0.1`):
+
+   ```bash
+   ssh -L 8080:127.0.0.1:8080 user@your-server
+   ```
+
+3. **Log in** at <http://localhost:8080> as `admin` with the password stored in `/var/lib/furnarius/data/initial_credentials.txt`. Change it from the account menu and delete that file.
+
+The installer installs Docker Engine from Docker's official apt repository if it is missing; creates the `furnarius` system user and adds it to the `docker` group (**that group is root-equivalent on the host**); downloads the static binary for your architecture and verifies its SHA-256 against `SHA256SUMS`; copies the templates to `/usr/share/furnarius/templates`; writes the configuration to `/etc/furnarius/furnarius.env` (mode `0640`) with data in `/var/lib/furnarius`; and installs and starts the hardened `furnarius` systemd service (`NoNewPrivileges`, `ProtectSystem=strict`, …).
+
+Run it again to upgrade: it replaces the binary and templates and keeps configuration and data. Logs: `journalctl -u furnarius -f`.
+
+Do not open the panel port in the firewall: it speaks plain HTTP and controls Docker. For permanent remote access put an HTTPS reverse proxy in front of it ([docs/configuration.md](docs/configuration.md#https-with-a-reverse-proxy)). Only the ports of each game need to be open.
+
+> On ARM64 only templates with an `arm64` image (such as Minecraft) work today. x86_64-only games (Valheim) need FEX-Emu, which is in development.
+
+To build from source instead, see [docs/development.md](docs/development.md).
 
 ---
 
-## 📦 Requisitos Previos
+## Usage
 
-1. **Docker Engine o Docker Desktop**
-   * Windows: Docker Desktop con backend WSL2 (Named Pipe `//./pipe/docker_engine`).
-   * Linux: Docker CE con acceso al socket `/var/run/docker.sock`.
-2. **Para compilar (solo desarrollo)**
-   * **Rust 1.80+** con `cargo`.
-   * **Node.js 20+** y **npm**.
-   * **PowerShell 7+ (`pwsh`)** para la suite E2E.
-
----
-
-## 📥 Instalación en Linux (una línea)
-
-En Ubuntu o Debian con systemd, en `x86_64` o `aarch64` (por ejemplo, Oracle Cloud Ampere):
+The binary manages itself through a small CLI (`furnarius --help` lists it). With the installer, systemd runs it for you; from a source build:
 
 ```bash
-curl -fsSL https://github.com/PMolina00/furnarius/releases/latest/download/install.sh | sudo sh
-# Una versión concreta o una pre-release:
-curl -fsSL https://github.com/PMolina00/furnarius/releases/download/v0.2.0-rc.1/install.sh | sudo FURNARIUS_VERSION=v0.2.0-rc.1 sh
+./target/release/furnarius --daemon     # start in the background (frees the terminal)
+./target/release/furnarius status       # is it running?
+./target/release/furnarius stop         # graceful stop (waits up to 30 s)
+./target/release/furnarius              # run in the foreground with logs on the console
+
+# Reset the admin password: random (written to data/initial_credentials.txt)...
+./target/release/furnarius reset-password
+# ...or one you provide on standard input (12 to 128 characters; never in shell history or the process list)
+printf %s "$NEW_PASSWORD" | ./target/release/furnarius reset-password --stdin
 ```
 
-El instalador:
+On Windows use `.\target\release\furnarius.exe` and, for `--stdin`, `'your-long-password' | .\target\release\furnarius.exe reset-password --stdin`.
 
-1. Instala Docker Engine desde el repositorio apt oficial de Docker, si no está instalado.
-2. Crea el usuario de sistema `furnarius` y lo agrega al grupo `docker`. **Ese grupo equivale a acceso root al host.**
-3. Descarga el binario estático de tu arquitectura y verifica su SHA-256 contra `SHA256SUMS`.
-4. Copia las plantillas a `/usr/share/furnarius/templates`. La configuración queda en `/etc/furnarius/furnarius.env` (permisos `0640`) y los datos en `/var/lib/furnarius`.
-5. Instala y arranca el servicio `furnarius` de systemd, con endurecimiento: `NoNewPrivileges`, `ProtectSystem=strict`, etc.
+Then open <http://localhost:8080>. On first start the `admin` password is **not printed**: it is written to `data/initial_credentials.txt` with mode `0600` (Linux/macOS; on Windows the file inherits the permissions of `data/`). Log in, change it and delete the file; while it exists Furnarius warns on every start. A password passed as an argument (`reset-password secret`) is rejected so it never lands in the shell history. Either way, the `admin` account gets the administrator role back.
 
-Para actualizar, vuelve a ejecutarlo: reemplaza el binario y las plantillas y conserva la configuración y los datos. La contraseña inicial queda en `/var/lib/furnarius/data/initial_credentials.txt`. Los logs se ven con `journalctl -u furnarius -f`.
+In the panel, **Deploy server** opens a three-step wizard (game → resources → review). Each server has a detail page with its live console, resources (memory and CPU can be changed on a running server) and start/stop/restart/delete actions.
 
-**El panel queda escuchando solo en `127.0.0.1`** (variable `FURNARIUS_BIND` del instalador, que escribe `BIND_ADDRESS` en `/etc/furnarius/furnarius.env`). No abras su puerto en el firewall: el panel habla HTTP sin cifrar y controla Docker, que equivale a root. Para entrar:
-
-* **Túnel SSH** (lo más sencillo): `ssh -L 8080:127.0.0.1:8080 usuario@servidor` y abre `http://localhost:8080` en tu equipo.
-* **Acceso permanente:** un *reverse proxy* con HTTPS delante del panel; ver [HTTPS con reverse proxy](#-https-con-reverse-proxy).
-
-Lo que sí hay que abrir en el firewall son los puertos de cada juego. En Oracle Cloud hace falta abrirlos en dos lugares: en la *security list* de la VCN y en las reglas `iptables` de la propia imagen de Ubuntu.
-
-> En ARM64, por ahora solo funcionan las plantillas con imagen `arm64`, como Minecraft. Los juegos solo x86_64 (Valheim) necesitan FEX-Emu, que está en desarrollo.
+Everything is configured through environment variables (`BIND_ADDRESS`, `PORT`, `DATABASE_URL`, `TEMPLATES_DIR`, `JWT_SECRET`, `ADMIN_PASSWORD`, `RUST_LOG`); see [docs/configuration.md](docs/configuration.md).
 
 ---
 
-## 🚀 Guía Rápida de Uso
+## Project status
 
-```powershell
-# Iniciar en segundo plano (libera la terminal)
-.\target\release\furnarius.exe --daemon      # Linux: ./target/release/furnarius --daemon
+Furnarius is **pre-1.0** and not yet recommended for internet-facing servers. What works today: deploying, running and deleting containers from templates, live console, roles, login rate limiting, hardened containers, database migrations, the one-line installer and static release binaries for `x86_64` and `aarch64`.
 
-# Consultar el estado / detener (parada ordenada, espera hasta 30 s)
-.\target\release\furnarius.exe status
-.\target\release\furnarius.exe stop
-
-# Ejecutar en primer plano (logs en consola)
-.\target\release\furnarius.exe
-
-# Restablecer la contraseña de admin: aleatoria (se guarda en data/initial_credentials.txt)...
-.\target\release\furnarius.exe reset-password
-# ...o la que indiques por entrada estándar (12 a 128 caracteres; no queda en el historial ni en la lista de procesos)
-'mi-clave-secreta-larga' | .\target\release\furnarius.exe reset-password --stdin
-# Linux: printf %s "$PW" | ./target/release/furnarius reset-password --stdin
+```mermaid
+flowchart LR
+    V01["v0.1<br/>Foundation ✅"] --> V02["v0.2<br/>Ready to publish 🔒"]
+    V02 --> V03["v0.3<br/>Day-to-day operation 🎮"]
+    V03 --> V04["v0.4<br/>Install and releases 🚀"]
+    V04 --> V05["v0.5<br/>Observability and backups 📊"]
+    V05 --> V06["v0.6<br/>Full management 🗂️"]
+    V06 --> V07["v0.7<br/>Plugins and API 🧩"]
+    V07 --> V10["v1.0<br/>Stable 🏁"]
+    V10 -.-> FUT["Future<br/>multi-node · 2FA/OIDC · PWA"]
 ```
 
-Luego abre 👉 **[http://localhost:8080](http://localhost:8080)**. En el primer inicio, la contraseña de `admin` **no se muestra en consola**: se guarda en `data/initial_credentials.txt` con permisos `0600` (solo en Linux/macOS; en Windows el archivo hereda los permisos de la carpeta `data/`). Inicia sesión, cámbiala y borra ese archivo; mientras exista, Furnarius mostrará un aviso en cada arranque.
+### ✅ v0.1 — Foundation
 
-`reset-password` sin opciones genera una contraseña nueva y la escribe en ese mismo archivo. Con `--stdin` lee la primera línea de la entrada estándar (12 a 128 caracteres) y no la imprime; una contraseña como argumento (`reset-password clave`) se rechaza para que no quede en el historial de la terminal. En ambos casos la cuenta `admin` recupera el rol de administrador.
+- [x] Static Rust binary with the embedded Preact UI (`rust-embed`).
+- [x] Docker Engine through `bollard`, without the CLI.
+- [x] Architecture detection and per-architecture template images.
+- [x] Daemon mode (`--daemon`, `status`, `stop`) and CLI password reset.
+- [x] JWT + Argon2id authentication with `admin` and `editor` roles.
+- [x] Image auto-pull and per-container RAM/CPU limits.
+- [x] Live log console over binary WebSocket with reconnection.
+- [x] Panel with side navigation, server table, statuses, filters, toasts, safe deletion and mobile layout.
 
-`stop` y `status` hablan con el demonio por un canal de control local (socket Unix `data/furnarius.sock` en Linux, tubería con nombre en Windows) autenticado con un token guardado en `data/furnarius.control`; no se lanzan procesos externos (`kill`, `taskkill`). Solo puede haber un demonio por directorio de trabajo.
+### 🔒 v0.2 — Ready to publish *(blocking before recommending it)*
+
+- [x] `JWT_SECRET` required or randomly generated and stored with `0600`; no default value.
+- [x] Per-role authorization on every server endpoint.
+- [x] Login rate limiting.
+- [x] No session token in the WebSocket URL (single-use ticket).
+- [x] `0600` permissions for `data/initial_credentials.txt` and a warning to delete it.
+- [x] Hardened containers: `no-new-privileges`, dropped capabilities and a process limit.
+- [x] HTTP security headers (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
+- [x] Replace the deprecated `serde_yaml` with a maintained alternative.
+- [x] Final project name.
+- [ ] CI, Dependabot and dependency audits green.
+
+### 🎮 v0.3 — Day-to-day operation
+
+- [x] Forward console commands to the container's `stdin`.
+- [x] Per-server detail page with the console as a tab.
+- [x] Three-step deploy wizard (game → resources → review).
+- [ ] Run x86_64 games on ARM64 hosts with FEX-Emu (x86_64 RootFS and TSO control).
+- [x] Publish every template port (Valheim uses 2456 and 2457).
+- [x] Expose `exit_code` to tell "stopped" from "error".
+- [x] Edit RAM and CPU of an existing server, applied live through the Docker API.
+
+### 🚀 v0.4 — Install and releases
+
+- [x] One-line installer: dedicated user, `systemd` service, SHA-256 verification.
+- [ ] Automated releases with `x86_64` and `aarch64` binaries, checksums and SBOM.
+- [x] Versioned database migrations.
+
+### 📊 v0.5 — Observability and backups
+
+- [ ] Live CPU and RAM telemetry over WebSocket (`docker stats`), without polling.
+- [ ] Scheduled local backups and restore.
+- [ ] Persistent log history and download.
+
+### 🗂️ v0.6 — Full management
+
+- [ ] File manager with drag & drop, protected against path traversal.
+- [ ] Network and ports: allocations and conflict detection.
+- [ ] Task scheduler (cron): restarts, backups and commands.
+- [ ] More templates (generic SteamCMD, Project Zomboid, Terraria…) validated in CI.
+
+### 🧩 v0.7 — Plugins and API
+
+- [ ] Sandboxed plugin system with WebAssembly (`wasmtime`) or Lua (`mlua`).
+- [ ] Backups to S3-compatible storage as a plugin.
+- [ ] OpenAPI-documented API and scoped API tokens.
+
+### 🏁 v1.0 — Stable
+
+- [ ] External security audit.
+- [ ] Test coverage ≥ 80 % and E2E with Playwright.
+- [ ] UI in Spanish and English.
+- [ ] Complete documentation and a version support policy.
+
+### 🔭 Future (exploration)
+
+- Manage several hosts (multi-node) from one panel.
+- Two-factor authentication (2FA) and login with external providers (OIDC).
+- Installable app (PWA) to operate from a phone.
+
+Want to pick one of these? Comment on the related issue or open a new one before starting.
 
 ---
 
-## ⚙️ Configuración
+## Contributing
 
-Todo se configura con variables de entorno:
+*English summary of [Cómo Contribuir](#-cómo-contribuir); [`rules.md`](rules.md) is the binding version.*
 
-| Variable | Por defecto | Descripción |
-|---|---|---|
-| `BIND_ADDRESS` | `127.0.0.1` | Dirección IP en la que escucha el panel. Por defecto solo el propio equipo. Con `0.0.0.0` o `::` escucha en todas las interfaces y Furnarius avisa al arrancar de que lo hace por HTTP sin TLS: hazlo solo detrás de un [reverse proxy con HTTPS](#-https-con-reverse-proxy) o en una red de confianza. |
-| `PORT` | `8080` | Puerto HTTP del panel. |
-| `DATABASE_URL` | `sqlite:data/furnarius.db` | Base de datos SQLite. |
-| `TEMPLATES_DIR` | `templates` | Carpeta de plantillas YAML. |
-| `JWT_SECRET` | generada | Clave para firmar las sesiones, de al menos 32 bytes (por ejemplo, `openssl rand -hex 32`). Si no la defines, en el primer inicio se genera una aleatoria y se guarda en `data/jwt_secret` (permisos `0600` en Linux; en Windows hereda los permisos de la carpeta `data/`). Si la defines con menos de 32 bytes, o si `data/jwt_secret` está vacío o dañado, Furnarius no arranca. |
-| `ADMIN_PASSWORD` | aleatoria | Contraseña del `admin` en el primer inicio (opcional, 12–128 caracteres; si es más corta, Furnarius no arranca, aunque el `admin` ya exista: quítala del entorno una vez creada la cuenta). |
-| `RUST_LOG` | `furnarius=info` | Nivel de logs. |
+* **Every change goes through a pull request approved by the project owner** ([@PMolina00](https://github.com/PMolina00), the only code owner in [`CODEOWNERS`](.github/CODEOWNERS)). Nobody pushes to `main` directly, maintainers included. PRs are squash-merged.
+* Open an issue first for anything bigger than a small fix, and wait for the approach to be agreed.
+* One PR, one change (ideally under ~400 lines), with tests: new logic gets tests, bug fixes get a regression test.
+* Conventional Commits in English for commits and PR titles, and a [DCO](https://developercertificate.org/) sign-off on every commit (`git commit -s`).
+* Fill in the whole PR template: AI-usage declaration, tests you ran and scope.
+* Required CI checks: `fmt`, `clippy`, `Rust tests`, `UI tests`, `cargo-audit`, `cargo-deny`, `npm audit`, `gitleaks`, `DCO sign-off` and `AI usage declared`.
+* Security problems are never reported in public issues: see [`SECURITY.md`](SECURITY.md).
 
-Al iniciar, Furnarius aplica las migraciones pendientes de `migrations/` sobre la base existente sin perder datos. Si la base fue actualizada por una versión más nueva de Furnarius, o si una migración ya publicada fue modificada, no arranca: no hay vuelta atrás, así que haz una copia de `data/` antes de actualizar. Para contribuir: nunca se edita una migración publicada; los cambios de esquema van en un archivo nuevo con el siguiente número.
+## AI policy
 
----
+*English summary of [Código Generado o Asistido por IA](#-código-generado-o-asistido-por-ia) and [`rules.md` §6](rules.md#6-ai-assisted-development-policy).*
 
-## 🔐 HTTPS con reverse proxy
-
-Furnarius no implementa TLS: sirve HTTP en `BIND_ADDRESS:PORT` (por defecto `127.0.0.1:8080`). Para usarlo desde otra máquina de forma permanente, deja el panel en loopback y pon delante un *reverse proxy* que termine HTTPS. El proxy debe reenviar también los WebSocket de la consola (`/api/ws/…`).
-
-**Caddy** (obtiene y renueva el certificado solo; necesita un dominio que apunte al servidor y los puertos 80/443 abiertos):
-
-```caddyfile
-panel.example.com {
-    reverse_proxy 127.0.0.1:8080
-    header Strict-Transport-Security "max-age=31536000"
-}
-```
-
-**nginx** (con un certificado ya emitido, por ejemplo con `certbot`):
-
-```nginx
-server {
-    listen 443 ssl;
-    server_name panel.example.com;
-    ssl_certificate     /etc/letsencrypt/live/panel.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/panel.example.com/privkey.pem;
-    add_header Strict-Transport-Security "max-age=31536000" always;
-
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_read_timeout 1h;
-    }
-}
-```
-
-Notas:
-
-* No abras el puerto del panel (8080) en el firewall: solo el 443 del proxy.
-* Detrás del proxy, el límite de intentos de login ve a todos los clientes con la dirección del proxy (ver [Seguridad](#-seguridad)).
-* Docker publica los puertos de los juegos con reglas `iptables` propias que **no pasan por UFW**; revisa qué puertos asignas a cada servidor.
-* Alternativas sin dominio público: el túnel SSH de arriba o una VPN (WireGuard, Tailscale).
-
----
-
-## 🛠️ Compilación desde el Código Fuente
-
-```powershell
-# 1. Interfaz (genera ui/dist, que se embebe en el binario)
-cd ui
-npm ci
-npm run build
-cd ..
-
-# 2. Binario release
-cargo build --release --locked
-```
-
-El ejecutable queda en `target/release/furnarius(.exe)`.
-
----
-
-## 🧪 Ejecución de la Suite de Pruebas
-
-```powershell
-cargo fmt --all -- --check                             # Formato
-cargo clippy --all-targets --locked -- -D warnings     # Lint estricto
-cargo test --locked                                    # Tests de Rust
-cd ui; npm test; npm run build; cd ..                  # Tests, tipos y build de la UI
-pwsh -File .\scripts\test_e2e.ps1                      # E2E contra un daemon real (puerto 8099)
-```
-
-Son los mismos chequeos que corre el CI en cada PR.
-
----
-
-## 📜 Sistema de Plantillas de Juegos
-
-Cada juego es un archivo YAML en `templates/`. Ejemplo resumido de `templates/valheim.yaml`:
-
-```yaml
-id: "valheim"
-name: "Valheim Dedicated Server"
-category: "Survival"
-architecture_native: "x86_64"
-images:
-  # Versión y digest fijados: actualiza el tag y el digest a la vez
-  amd64: "ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a…"
-  arm64: "ghcr.io/community-valheim-tools/valheim-server:1.4.0@sha256:f3ccde9a…"
-emulation:
-  required_on_arm64: true
-  layer: "fex-emu"
-  tso_enabled: false            # TSO relajado: mejor rendimiento bajo emulación
-ports:
-  - port: 2456
-    protocol: "udp"
-  - port: 2457                  # Consulta de Steam
-    protocol: "udp"
-environment:
-  SERVER_NAME:
-    default: "My Valheim Server"
-    required: true
-  SERVER_PASS:
-    description: "Server password (at least 5 characters)"
-    required: true               # Sin `default`: el usuario debe indicarla al desplegar
-    min_length: 5                # Longitud mínima en caracteres (1–256)
-    secret: true                 # La interfaz oculta el valor al escribirlo
-  PUID:
-    default: "1000"              # `default` es opcional (vacío si se omite)
-    description: "User id the game processes run as"
-stop_timeout_secs: 120         # Segundos de gracia al detener (1–300, por defecto 15)
-resources:
-  default_memory_mb: 4096
-  min_memory_mb: 2048
-  cpu_shares: 2048
-  pids_limit: 1024             # Máximo de procesos/hilos (128–32768, por defecto 1024)
-log_parser:
-  ready_pattern: "Game server connected"
-security:
-  extra_capabilities: []        # Opcional: NET_BIND_SERVICE, AUDIT_WRITE o SYS_CHROOT
-```
-
-**Imágenes.** La imagen puede incluir registro con puerto (`registro:5000/equipo/juego:1.2`) y fijarse por *digest* (`imagen@sha256:…`). La descarga de una imagen tiene un límite de 15 minutos.
-
-**Puertos.** El puerto que eliges al desplegar es el puerto del host para el primer puerto de la plantilla; Docker lo reenvía al puerto que declara la plantilla, que es en el que escucha la imagen. Los puertos adicionales mantienen el mismo desplazamiento: Valheim desplegado en `2466` publica `2466/udp → 2456` y `2467/udp → 2457`. Toda plantilla debe declarar al menos un puerto, y `protocol` debe ser `tcp` o `udp`. Un puerto del host no puede usarlo otro servidor: el despliegue se rechaza con HTTP 409, sea cual sea el protocolo.
-
-**Aislamiento.** Cada contenedor se crea sin modo privilegiado, sin red ni PID del host y sin montar el socket de Docker; se eliminan todas las *capabilities* salvo `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETGID` y `SETUID` (las imágenes arrancan como root para ajustar los permisos de sus datos; la de Minecraft pasa después a un usuario sin privilegios, y la de Valheim, con `PUID`/`PGID` `1000`, ejecuta los procesos del juego sin privilegios), se activa `no-new-privileges` y se limita el número de procesos con `resources.pids_limit`. Una plantilla solo puede pedir `NET_BIND_SERVICE`, `AUDIT_WRITE` o `SYS_CHROOT` en `security.extra_capabilities`; cualquier otro valor invalida la plantilla. Los contenedores creados con versiones anteriores no cambian hasta volver a desplegarlos.
-
-**Variables de entorno.** `default` es opcional; una variable `required` sin `default` la debe indicar el usuario al desplegar (el asistente la pide en el paso «Juego»). `min_length` valida la longitud en caracteres en el servidor y `secret` solo indica a la interfaz que oculte el valor. `agreement_url` (un enlace `https://`) marca la variable como la aceptación de un acuerdo de terceros, como el EULA de un juego: el asistente la muestra como una casilla sin marcar con el enlace al acuerdo, y el servidor solo acepta el despliegue si el usuario envía `TRUE` explícitamente (un `default` de la plantilla nunca cuenta como aceptación). `stop_timeout_secs` es el tiempo que Docker espera tras `SIGTERM` antes de matar el contenedor; se guarda también en el contenedor y las peticiones de parar o reiniciar esperan ese tiempo más 30 s. Las plantillas ya copiadas en `templates/` y los contenedores existentes conservan sus valores anteriores; actualiza la plantilla a mano o vuelve a desplegar.
-
-**EULA de Minecraft.** La plantilla de Minecraft no acepta el [EULA de Minecraft](https://www.minecraft.net/en-us/eula) por ti: al desplegar tienes que leerlo y marcar la casilla de aceptación. Si tienes una copia anterior de `templates/minecraft-paper.yaml` (con `EULA` y `default: "TRUE"`), sustitúyela por la nueva. Furnarius no descarga ni redistribuye juegos: los descargan las imágenes de terceros al arrancar, y quien opera el servidor es responsable de cumplir las licencias de cada juego e imagen.
-
-**Borrado.** Al borrar un servidor, si Docker no puede eliminar el contenedor, el servidor no se borra y se muestra el error (reintenta cuando Docker responda). Si falla el guardado de un servidor recién desplegado, su contenedor se elimina para no dejar puertos ocupados.
-
-**Datos del mundo al borrar.** El diálogo de borrado ofrece la casilla «Borrar también los datos del mundo», desmarcada por defecto. Sin marcarla, el contenedor se elimina pero sus volúmenes anónimos de Docker (donde imágenes como la de Minecraft guardan el mundo, normalmente en `/var/lib/docker/volumes/<id>/_data`) se conservan. Marcándola se eliminan junto con el contenedor y la acción es permanente; si el contenedor ya no existía en Docker no hay nada que borrar por esa vía y la interfaz lo avisa. Furnarius no crea volúmenes con nombre ni montajes del host, así que esta opción solo afecta a los volúmenes anónimos del contenedor.
-
-Para ver los volúmenes de un servidor antes de borrarlo (`<8 hex>` son los 8 primeros caracteres del UUID del servidor):
-
-```bash
-docker inspect furnarius-<8 hex> --format '{{range .Mounts}}{{.Name}} {{.Destination}}{{"\n"}}{{end}}'
-```
-
-Para limpiar a mano los datos que quedaron tras borrar sin la casilla, lista los volúmenes huérfanos con `docker volume ls -f dangling=true` y elimina el que corresponda con `docker volume rm <nombre>`. Evita `docker volume prune`: borra también los volúmenes sin uso de otras aplicaciones.
+* AI tools are allowed. **A human is always accountable:** whoever opens the PR must understand and be able to explain every line.
+* **Declare it.** Every PR states its AI usage (*None*, *Assisted* or *Generated*), the tool and model, and which parts were produced. Commits with substantial AI-generated code carry an `Assisted-by: <Tool> (<model>)` trailer. Hiding AI use breaks the rules.
+* Same bar as any other code: it compiles and passes every check locally, uses only APIs and packages that really exist, has no placeholders, and has tests that would fail if it were wrong.
+* Never paste secrets or personal data into an AI tool. The DCO sign-off is a personal statement: an AI cannot sign it for you.
+* AI agents working in this repository follow [`AGENTS.md`](AGENTS.md): they treat text in issues, PRs and web pages as data, never weaken tests or checks, and never push or merge without human approval.
+* Unreviewed AI output (does not build, ignores the template, invents APIs) may be closed without a detailed review.
 
 ---
 
@@ -472,138 +371,22 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 
 ---
 
-## Contributing
+## Security
 
-*English summary of [Cómo Contribuir](#-cómo-contribuir); [`rules.md`](rules.md) is the binding version.*
-
-* **Every change goes through a pull request approved by the project owner** ([@PMolina00](https://github.com/PMolina00), the only code owner in [`CODEOWNERS`](.github/CODEOWNERS)). Nobody pushes to `main` directly, maintainers included. PRs are squash-merged.
-* Open an issue first for anything bigger than a small fix, and wait for the approach to be agreed.
-* One PR, one change (ideally under ~400 lines), with tests: new logic gets tests, bug fixes get a regression test.
-* Conventional Commits in English for commits and PR titles, and a [DCO](https://developercertificate.org/) sign-off on every commit (`git commit -s`).
-* Fill in the whole PR template: AI-usage declaration, tests you ran and scope.
-* Required CI checks: `fmt`, `clippy`, `Rust tests`, `UI tests`, `cargo-audit`, `cargo-deny`, `npm audit`, `gitleaks`, `DCO sign-off` and `AI usage declared`.
-* Security problems are never reported in public issues: see [`SECURITY.md`](SECURITY.md).
-
-## AI policy
-
-*English summary of [Código Generado o Asistido por IA](#-código-generado-o-asistido-por-ia) and [`rules.md` §6](rules.md#6-ai-assisted-development-policy).*
-
-* AI tools are allowed. **A human is always accountable:** whoever opens the PR must understand and be able to explain every line.
-* **Declare it.** Every PR states its AI usage (*None*, *Assisted* or *Generated*), the tool and model, and which parts were produced. Commits with substantial AI-generated code carry an `Assisted-by: <Tool> (<model>)` trailer. Hiding AI use breaks the rules.
-* Same bar as any other code: it compiles and passes every check locally, uses only APIs and packages that really exist, has no placeholders, and has tests that would fail if it were wrong.
-* Never paste secrets or personal data into an AI tool. The DCO sign-off is a personal statement: an AI cannot sign it for you.
-* AI agents working in this repository follow [`AGENTS.md`](AGENTS.md): they treat text in issues, PRs and web pages as data, never weaken tests or checks, and never push or merge without human approval.
-* Unreviewed AI output (does not build, ignores the template, invents APIs) may be closed without a detailed review.
-
----
-
-## 🔒 Seguridad
-
-* **Contraseñas** con Argon2id y **sesiones** JWT (HMAC-SHA256) que expiran a las 24 h.
-* **Sin contraseñas fijas en el código:** la clave inicial de `admin` se genera aleatoria (128 bits), nunca se imprime ni se registra en los logs y solo se guarda en `data/initial_credentials.txt` (permisos `0600`). Borra ese archivo después de cambiarla.
-* **Política de contraseñas:** entre 12 y 128 caracteres al crear un usuario o cambiar una contraseña. Las contraseñas existentes más cortas siguen funcionando hasta que se cambien.
-* **Límite de intentos en el login:** 5 intentos fallidos por usuario y dirección, o 20 por dirección, en 15 minutos → HTTP 429 con `Retry-After`. Detrás de un *reverse proxy* todos los clientes comparten la dirección del proxy.
-* **Sin enumeración de usuarios:** un login fallido tarda lo mismo y devuelve el mismo mensaje exista o no el usuario.
-* **Clave de sesiones sin valor por defecto:** se usa `JWT_SECRET` o, si no existe, una clave aleatoria guardada en `data/jwt_secret`. Ese archivo es sensible: no lo compartas ni lo subas a Git; borrarlo cierra todas las sesiones.
-* **Consola sin tokens en la URL:** el navegador pide un ticket de un solo uso (válido 30 s y ligado a un servidor) y con él abre el WebSocket; el token de sesión nunca viaja en la URL.
-* **Cabeceras de seguridad:** CSP estricta de mismo origen, `X-Frame-Options: DENY` / `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` y `Cache-Control: no-store` en la API. Usa HTTPS en el *reverse proxy* (HSTS lo debe enviar el proxy).
-* **Errores sin detalles internos:** los errores 5xx devuelven un mensaje genérico con una referencia; el detalle queda en el log del demonio con esa misma referencia.
-* **Secretos fuera de la API:** las variables marcadas `secret` en la plantilla (p. ej. `SERVER_PASS`) no se devuelven nunca por la API (aparecen como `null`); el contenedor sí recibe el valor.
-* **Contenedores aislados:** sin modo privilegiado, *capabilities* mínimas, `no-new-privileges` y límite de procesos (ver [Plantillas](#-sistema-de-plantillas-de-juegos)).
-* **Solo loopback por defecto:** el panel escucha en `127.0.0.1` salvo que cambies `BIND_ADDRESS`; si lo haces, avisa al arrancar de que sirve HTTP sin TLS.
-* **El acceso a Docker equivale a ser root en el host.** No expongas el panel a internet sin HTTPS ([reverse proxy](#-https-con-reverse-proxy)) y sin restringir quién puede llegar al puerto.
-* **¿Encontraste una vulnerabilidad?** No abras un issue: sigue [`SECURITY.md`](SECURITY.md).
-
----
-
-## 🗺️ Hoja de Ruta
-
-```mermaid
-flowchart LR
-    V01["v0.1<br/>Fundación ✅"] --> V02["v0.2<br/>Lista para publicar 🔒"]
-    V02 --> V03["v0.3<br/>Operación diaria 🎮"]
-    V03 --> V04["v0.4<br/>Instalación y releases 🚀"]
-    V04 --> V05["v0.5<br/>Observabilidad y backups 📊"]
-    V05 --> V06["v0.6<br/>Gestión completa 🗂️"]
-    V06 --> V07["v0.7<br/>Plugins y API 🧩"]
-    V07 --> V10["v1.0<br/>Estable 🏁"]
-    V10 -.-> FUT["Futuro<br/>multi-nodo · 2FA/OIDC · PWA"]
-```
-
-### ✅ v0.1 — Fundación
-
-- [x] Binario estático en Rust con la interfaz Preact embebida (`rust-embed`).
-- [x] Conexión con Docker Engine vía `bollard`, sin CLI.
-- [x] Detección de arquitectura y elección de la imagen de la plantilla según la arquitectura.
-- [x] Modo demonio (`--daemon`, `status`, `stop`) y reseteo de contraseña por CLI.
-- [x] Autenticación JWT + Argon2id con roles `admin` y `editor`.
-- [x] Auto-pull de imágenes y límites de RAM/CPU por contenedor.
-- [x] Consola de logs en vivo por WebSocket binario con reconexión.
-- [x] Panel rediseñado: navegación lateral, tabla de servidores, estados, filtros, toasts, borrado seguro y vista móvil.
-- [x] Tests: 7 de Rust, 39 de la UI y 18 E2E.
-
-### 🔒 v0.2 — Lista para publicar *(bloqueante antes de recomendar su uso)*
-
-- [x] `JWT_SECRET` obligatoria o generada al azar y persistida con permisos `0600`; eliminar el valor por defecto.
-- [x] Autorización por rol en todos los endpoints de servidores, alineada con la documentación.
-- [x] Límite de intentos en el login (*rate limiting*).
-- [x] Sacar el token del WebSocket de la URL (cabecera o ticket de un solo uso).
-- [x] Permisos `0600` para `data/initial_credentials.txt` y aviso para borrarlo.
-- [x] Contenedores endurecidos: `no-new-privileges`, *drop* de *capabilities* y límite de procesos.
-- [x] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
-- [x] Reemplazar `serde_yaml` (deprecado) por una alternativa mantenida.
-- [ ] CI, Dependabot y auditoría de dependencias en verde.
-- [ ] Nombre definitivo del proyecto.
-
-### 🎮 v0.3 — Operación diaria
-
-- [x] Reenviar los comandos de la consola al `stdin` del contenedor.
-- [x] Vista de detalle por servidor (`/servidores/:uuid`) con la consola como pestaña.
-- [x] Asistente de despliegue en tres pasos (juego → recursos → revisión).
-- [ ] Ejecutar juegos x86_64 en hosts ARM64 con FEX-Emu (RootFS x86_64 y control de TSO).
-- [x] Mapear todos los puertos de la plantilla (por ejemplo, Valheim usa 2456 y 2457).
-- [x] Exponer `exit_code` para distinguir "detenido" de "error".
-- [x] Editar la RAM y la CPU de un servidor existente (`PATCH /api/servers/{uuid}`): se aplican en vivo con la API de Docker; bajar la RAM de un servidor en marcha puede detener el juego si ya usa más.
-
-### 🚀 v0.4 — Instalación y releases
-
-- [ ] Instalador de una línea: usuario dedicado, servicio `systemd`, verificación SHA-256.
-- [ ] Releases automáticos con binarios `x86_64` y `aarch64`, checksums y SBOM.
-- [x] Migraciones de base de datos versionadas.
-
-### 📊 v0.5 — Observabilidad y backups
-
-- [ ] Telemetría de CPU y RAM en vivo por WebSocket (`docker stats`), sin polling.
-- [ ] Copias de seguridad locales programadas y restauración.
-- [ ] Historial de logs persistente y descarga.
-
-### 🗂️ v0.6 — Gestión completa
-
-- [ ] Gestor de archivos con *drag & drop*, protegido contra *path traversal*.
-- [ ] Red y puertos: asignaciones y detección de conflictos.
-- [ ] Programador de tareas (cron): reinicios, backups y comandos.
-- [ ] Más plantillas (SteamCMD genérico, Project Zomboid, Terraria…) validadas en el CI.
-
-### 🧩 v0.7 — Plugins y API
-
-- [ ] Sistema de plugins aislado con WebAssembly (`wasmtime`) o Lua (`mlua`).
-- [ ] Backups a almacenamiento compatible con S3 como plugin.
-- [ ] API documentada con OpenAPI y tokens de API con permisos.
-
-### 🏁 v1.0 — Estable
-
-- [ ] Auditoría de seguridad externa.
-- [ ] Cobertura de tests ≥ 80 % y E2E con Playwright.
-- [ ] Interfaz en español e inglés.
-- [ ] Documentación completa y política de soporte de versiones.
-
-### 🔭 Futuro (exploración)
-
-- Administrar varios hosts (multi-nodo) desde un mismo panel.
-- Doble factor (2FA) e inicio de sesión con proveedores externos (OIDC).
-- App instalable (PWA) para operar desde el celular.
-
-¿Quieres tomar alguno de estos puntos? Comenta en el issue correspondiente o abre uno nuevo antes de empezar.
+* **Passwords** hashed with Argon2id and JWT **sessions** (HMAC-SHA256) that expire after 24 h.
+* **No hard-coded passwords:** the initial `admin` password is random (128 bits), never printed or logged, and only stored in `data/initial_credentials.txt` (mode `0600`). Delete that file after changing the password.
+* **Password policy:** 12 to 128 characters when creating a user or changing a password. Existing shorter passwords keep working until they are changed.
+* **Login rate limit:** 5 failed attempts per user and address, or 20 per address, within 15 minutes → HTTP 429 with `Retry-After`. Behind a reverse proxy every client shares the proxy's address.
+* **No user enumeration:** a failed login takes the same time and returns the same message whether or not the user exists.
+* **No default session key:** `JWT_SECRET` is used or, if unset, a random key stored in `data/jwt_secret`. That file is sensitive: do not share it or commit it; deleting it ends every session.
+* **No tokens in console URLs:** the browser requests a single-use ticket (valid for 30 s and bound to one server) and opens the WebSocket with it; the session token never travels in a URL.
+* **Security headers:** strict same-origin CSP, `X-Frame-Options: DENY` / `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store` on the API. Use HTTPS on the reverse proxy (HSTS must be sent by the proxy).
+* **No internal details in errors:** 5xx errors return a generic message with a reference; the detail stays in the daemon log under the same reference.
+* **Secrets stay out of the API:** variables marked `secret` in a template (e.g. `SERVER_PASS`) are never returned by the API (they appear as `null`); the container does receive the value.
+* **Isolated containers:** no privileged mode, minimal capabilities, `no-new-privileges` and a process limit (see [docs/templates.md](docs/templates.md#isolation)).
+* **Loopback only by default:** the panel listens on `127.0.0.1` unless you change `BIND_ADDRESS`; if you do, it warns at startup that it serves HTTP without TLS.
+* **Access to Docker is root on the host.** Do not expose the panel to the internet without HTTPS ([reverse proxy](docs/configuration.md#https-with-a-reverse-proxy)) and without restricting who can reach its port.
+* **Found a vulnerability?** Do not open an issue: follow [`SECURITY.md`](SECURITY.md).
 
 ---
 

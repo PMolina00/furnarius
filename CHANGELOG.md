@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   (`agreement_url`) that the user must accept explicitly in the deploy wizard.
 - Changing your own password always requires the current one, administrators included.
 - The Minecraft image is pinned by digest; CI actions are pinned by commit SHA.
+- The README is now in English and shorter; configuration, HTTPS, templates and development guides moved to `docs/`.
+  The Spanish contributing and AI-policy sections are unchanged.
+- CLI output (`status`, `stop`, `--daemon`, help) and the first-start/reset banners are printed in English.
 - Dependencies updated (sqlx 0.9, serde_json, url, tokio; Vite 8, Vitest 5, TypeScript 7), clearing every open
   RustSec and npm advisory except the informational `chrono` unmaintained notice.
 
@@ -25,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 
 - `THIRD-PARTY-LICENSES.txt` in release archives, `deny.toml` license and source policy, and CI jobs with stable
   names (`fmt`, `clippy`, `Rust tests`, `UI tests`, `cargo-audit`, `cargo-deny`, `npm audit`, `gitleaks`).
+- `scripts/screenshots/` regenerates the README screenshots from the real UI with demo data.
 - Threat model in `SECURITY.md`, English contributing and AI policy sections in the README.
 
 ## History before the rename

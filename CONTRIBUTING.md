@@ -11,8 +11,8 @@
 En resumen / In short:
 
 1. Todo cambio entra por un PR que aprueba el dueño del proyecto (@PMolina00); nadie hace push a `main`. / Every change goes through a pull request approved by the project owner (@PMolina00); nobody pushes to `main`.
-1. Abre un issue antes de cambios grandes. / Open an issue before large changes.
-2. Un PR = un cambio, con tests y la plantilla completa (incluida la declaración de uso de IA). / One PR = one change, with tests and the full template (including the AI-usage declaration).
-3. Firma cada commit con `git commit -s` (DCO). / Sign off every commit with `git commit -s` (DCO).
-4. `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `npm test` y `npm run build` deben pasar. / All checks must pass.
-5. Puedes usar IA, pero declárala en el PR y responde por cada línea. / AI tools are allowed, but declare them in the PR and own every line: [README → AI policy](README.md#ai-policy).
+2. Abre un issue antes de cambios grandes. / Open an issue before large changes.
+3. Un PR = un cambio, con tests y la plantilla completa (incluida la declaración de uso de IA). / One PR = one change, with tests and the full template (including the AI-usage declaration).
+4. Firma cada commit con `git commit -s` (DCO). / Sign off every commit with `git commit -s` (DCO).
+5. `cargo fmt`, `cargo clippy -D warnings`, `cargo test`, `npm test` y `npm run build` deben pasar. / All checks must pass.
+6. Puedes usar IA, pero declárala en el PR y responde por cada línea. / AI tools are allowed, but declare them in the PR and own every line: [README → AI policy](README.md#ai-policy).

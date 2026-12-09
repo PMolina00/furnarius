@@ -117,7 +117,7 @@ pub fn exposure_warning(bind_address: IpAddr) -> Option<String> {
     Some(format!(
         "The panel listens on {bind_address}, outside loopback, over plain HTTP without TLS: passwords and \
          session tokens travel unencrypted and anyone who can reach the port can try to log in. Put a TLS \
-         reverse proxy in front of it (see README → HTTPS) and keep this port closed in the firewall, or set \
+         reverse proxy in front of it (see docs/configuration.md) and keep this port closed in the firewall, or set \
          BIND_ADDRESS=127.0.0.1 and use an SSH tunnel."
     ))
 }
