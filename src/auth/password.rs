@@ -1,11 +1,10 @@
 //! Password policy, generated passwords and the dummy hash used to keep failed logins constant-time.
 
-use rand_core::{OsRng, RngCore};
 use tokio::sync::OnceCell;
 use tracing::error;
 
 use crate::auth::hash_password;
-use crate::auth::secret::encode_hex;
+use crate::auth::secret::random_hex;
 use crate::error::AppError;
 
 /// Minimum length (in characters) of any password Furnarius sets: user creation, password changes,
@@ -43,13 +42,10 @@ pub fn is_plausible_login_password(password: &str) -> bool {
 
 /// 128-bit random password from the OS RNG.
 pub fn generate_password() -> Result<String, AppError> {
-    let mut bytes = [0u8; GENERATED_PASSWORD_BYTES];
-    // `try_fill_bytes` instead of `fill_bytes`, which panics if the OS RNG fails.
-    OsRng.try_fill_bytes(&mut bytes).map_err(|err| {
+    random_hex::<GENERATED_PASSWORD_BYTES>().map_err(|err| {
         error!(error = %err, "OS random number generator failed while generating a password");
         AppError::Internal("Cannot generate a password".into())
-    })?;
-    Ok(encode_hex(&bytes))
+    })
 }
 
 /// Argon2 hash of a random value, computed once and verified against when the username does not exist, so a

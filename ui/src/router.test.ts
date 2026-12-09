@@ -22,26 +22,26 @@ describe('matchRoute', () => {
 });
 
 describe('server detail route', () => {
-  it('T1 resolves /servidores/<uuid> with or without a trailing slash', () => {
+  it('resolves /servidores/<uuid> with or without a trailing slash', () => {
     expect(matchRoute('/servidores/abc')).toEqual({ name: 'server-detail', uuid: 'abc' });
     expect(matchRoute('/servidores/abc/')).toEqual({ name: 'server-detail', uuid: 'abc' });
   });
 
-  it('T2 decodes the uuid and treats malformed encoding as not found', () => {
+  it('decodes the uuid and treats malformed encoding as not found', () => {
     expect(matchRoute('/servidores/a%20b')).toEqual({ name: 'server-detail', uuid: 'a b' });
     expect(matchRoute('/servidores/%E0%A4%A')).toEqual({ name: 'not-found' });
   });
 
-  it('T3 rejects extra segments and keeps the list route', () => {
+  it('rejects extra segments and keeps the list route', () => {
     expect(matchRoute('/servidores/a/b')).toEqual({ name: 'not-found' });
     expect(matchRoute('/servidores')).toEqual({ name: 'servers' });
   });
 
-  it('T4 round-trips a uuid that needs encoding', () => {
+  it('round-trips a uuid that needs encoding', () => {
     expect(matchRoute(serverDetailPath('u 1/x'))).toEqual({ name: 'server-detail', uuid: 'u 1/x' });
   });
 
-  it('T5 keeps Servidores active for the detail page and uses the own name otherwise', () => {
+  it('keeps Servidores active for the detail page and uses the own name otherwise', () => {
     expect(navSection({ name: 'server-detail', uuid: 'abc' })).toBe('servers');
     expect(navSection({ name: 'system' })).toBe('system');
     expect(navSection({ name: 'not-found' })).toBe('not-found');

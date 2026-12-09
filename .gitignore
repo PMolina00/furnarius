@@ -5,6 +5,7 @@
 
 # --- UI (Node / Vite) -------------------------------------------------
 ui/node_modules/
+scripts/screenshots/node_modules/
 ui/dist/
 !ui/dist/index.html
 ui/.vite/
@@ -14,7 +15,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# --- Datos de ejecución local (SQLite, PID, credenciales iniciales) ---
+# --- Local runtime data (SQLite, PID, initial credentials) -----------
 data/
 *.pid
 *.db
@@ -32,26 +33,26 @@ data/
 *.log
 logs/
 
-# --- Resultados de tests locales (cobertura, Playwright) --------------
+# --- Local test output (coverage, Playwright) ------------------------
 coverage/
 test-results/
 playwright-report/
 
-# --- Claude y asistentes de IA: configuración local -------------------
-# (AGENTS.md, CLAUDE.md y rules.md SÍ se versionan: son las reglas para las IA)
+# --- Claude and other AI assistants: local configuration -------------
+# (AGENTS.md, CLAUDE.md and rules.md ARE versioned: they are the rules for AI tools)
 .claude/
 CLAUDE.local.md
 .mcp.json
 /Claude outputs/
 
-# --- Editores e IDEs --------------------------------------------------
+# --- Editors and IDEs -----------------------------------------------
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 
-# --- Sistema operativo ------------------------------------------------
+# --- Operating system -----------------------------------------------
 Thumbs.db
 ehthumbs.db
 desktop.ini

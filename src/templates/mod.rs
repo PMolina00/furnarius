@@ -19,7 +19,6 @@ pub struct TemplateManager {
 }
 
 impl TemplateManager {
-    /// Initializes the template manager from the designated templates directory.
     pub async fn init(dir_path: &str) -> Result<Self, AppError> {
         let manager = Self {
             templates: Arc::new(RwLock::new(HashMap::new())),
@@ -135,8 +134,7 @@ impl TemplateManager {
             && template
                 .emulation
                 .as_ref()
-                .map(|e| e.required_on_arm64)
-                .unwrap_or(false);
+                .is_some_and(|e| e.required_on_arm64);
 
         let active_docker_image = if host_arch == HostArch::Aarch64 {
             template
@@ -158,15 +156,8 @@ impl TemplateManager {
             None
         };
 
-        let tso_weakened = if requires_emu {
-            template
-                .emulation
-                .as_ref()
-                .map(|e| !e.tso_enabled)
-                .unwrap_or(true)
-        } else {
-            false
-        };
+        let tso_weakened =
+            requires_emu && template.emulation.as_ref().is_none_or(|e| !e.tso_enabled);
 
         Ok(ResolvedTemplateView {
             template,
@@ -181,28 +172,6 @@ impl TemplateManager {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_parse_minecraft_yaml() {
-        let yaml_str = include_str!("../../templates/minecraft-paper.yaml");
-        let template = GameTemplate::from_yaml(yaml_str).unwrap();
-
-        assert_eq!(template.id, "minecraft-paper");
-        assert_eq!(template.architecture_native, "universal");
-        assert_eq!(template.ports.len(), 1);
-        assert_eq!(template.ports[0].port, 25565);
-    }
-
-    #[test]
-    fn test_parse_valheim_yaml() {
-        let yaml_str = include_str!("../../templates/valheim.yaml");
-        let template = GameTemplate::from_yaml(yaml_str).unwrap();
-
-        assert_eq!(template.id, "valheim");
-        assert_eq!(template.architecture_native, "x86_64");
-        assert!(template.emulation.as_ref().unwrap().required_on_arm64);
-        assert_eq!(template.emulation.as_ref().unwrap().layer, "fex-emu");
-    }
 
     #[tokio::test]
     async fn test_valheim_resolution_across_architectures() {

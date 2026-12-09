@@ -41,7 +41,7 @@ describe('session expiry', () => {
     vi.unstubAllGlobals();
   });
 
-  it('T14 a 401 from any request returns to the login screen (C03-B1 regression)', async () => {
+  it('a 401 from any request returns to the login screen (C03-B1 regression)', async () => {
     const { state } = await loadLoggedInState();
 
     await state.refreshServers();
@@ -50,7 +50,7 @@ describe('session expiry', () => {
     expect(state.currentUser.value).toBeNull();
   });
 
-  it('T15 parallel 401 responses raise a single expiry toast', async () => {
+  it('parallel 401 responses raise a single expiry toast', async () => {
     const { state, feedback } = await loadLoggedInState();
 
     await Promise.all([state.refreshServers(), state.refreshServers(), state.refreshTemplates()]);

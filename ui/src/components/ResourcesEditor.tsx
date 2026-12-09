@@ -53,7 +53,7 @@ export function useResourcesEditor(server: GameServer | null, onSaved?: () => vo
   return { server, template, memoryMb, setMemoryMb, cpuShares, setCpuShares, error, saving, changes, submit };
 }
 
-export type ResourcesEditor = ReturnType<typeof useResourcesEditor>;
+type ResourcesEditor = ReturnType<typeof useResourcesEditor>;
 
 export function ResourcesEditorBody({ editor, idPrefix }: { editor: ResourcesEditor; idPrefix: string }) {
   return (

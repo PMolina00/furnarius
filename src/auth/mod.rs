@@ -150,9 +150,8 @@ pub async fn hash_password(password: String) -> Result<String, AppError> {
 /// Verifies a password against an Argon2 hash on a blocking worker thread.
 pub async fn verify_password(password: String, hash: String) -> Result<bool, AppError> {
     tokio::task::spawn_blocking(move || {
-        let parsed_hash = match PasswordHash::new(&hash) {
-            Ok(h) => h,
-            Err(_) => return Ok(false),
+        let Ok(parsed_hash) = PasswordHash::new(&hash) else {
+            return Ok(false);
         };
 
         Ok(Argon2::default()

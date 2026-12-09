@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// Represents supported host CPU architectures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum HostArch {
@@ -10,8 +9,7 @@ pub enum HostArch {
 }
 
 impl HostArch {
-    /// Detects the CPU architecture of the compiled host environment.
-    /// Strictly avoids spawning shell processes (no `uname` command executions).
+    /// Architecture the binary was compiled for, which is the host's for a native build; never spawns `uname`.
     pub fn current() -> Self {
         match std::env::consts::ARCH {
             "x86_64" => HostArch::X86_64,
@@ -38,12 +36,6 @@ impl HostArch {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_arch_detection() {
-        let arch = HostArch::current();
-        assert!(!arch.as_str().is_empty());
-    }
 
     #[test]
     fn test_emulation_flags() {

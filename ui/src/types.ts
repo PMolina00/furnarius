@@ -62,7 +62,7 @@ export interface ResourceLimits {
   pids_limit: number;
 }
 
-export type ExtraCapability = 'NET_BIND_SERVICE' | 'AUDIT_WRITE' | 'SYS_CHROOT';
+type ExtraCapability = 'NET_BIND_SERVICE' | 'AUDIT_WRITE' | 'SYS_CHROOT';
 
 export interface TemplateSecurity {
   extra_capabilities: ExtraCapability[];

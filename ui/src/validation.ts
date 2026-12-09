@@ -1,6 +1,6 @@
 // Mirrors the backend policy for every password it sets (characters = Unicode code points, like the server).
 export const MIN_PASSWORD_LENGTH = 12;
-export const MAX_PASSWORD_LENGTH = 128;
+const MAX_PASSWORD_LENGTH = 128;
 
 export function passwordError(password: string): string | null {
   const length = [...password].length;

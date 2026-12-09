@@ -9,7 +9,7 @@
 #   FURNARIUS_PORT      HTTP port of the panel on a first install; default: 8080
 #   FURNARIUS_BIND      IP address the panel listens on, on a first install; default: 127.0.0.1 (this host only).
 #                       The panel speaks plain HTTP: reach it through an SSH tunnel or a TLS reverse proxy
-#                       (README → HTTPS) instead of opening its port to the network.
+#                       (docs/configuration.md) instead of opening its port to the network.
 #   FURNARIUS_BASE_URL  where the release assets live (a mirror or a local test server); overrides FURNARIUS_VERSION
 set -eu
 
@@ -140,8 +140,8 @@ write_config() {
     # Readable by the service only: secrets such as JWT_SECRET or ADMIN_PASSWORD may be added here later.
     umask 027
     cat > "$ENV_FILE" << EOF
-# Furnarius configuration (see README → Configuración). Restart after editing: systemctl restart furnarius
-# Loopback only by default: the panel has no TLS. Use an SSH tunnel or a TLS reverse proxy (README → HTTPS).
+# Furnarius configuration (see docs/configuration.md). Restart after editing: systemctl restart furnarius
+# Loopback only by default: the panel has no TLS. Use an SSH tunnel or a TLS reverse proxy (docs/configuration.md).
 BIND_ADDRESS=$bind
 PORT=$port
 TEMPLATES_DIR=$SHARE_DIR/templates
@@ -226,11 +226,11 @@ print_summary() {
             info "Furnarius is running on this host only: http://127.0.0.1:$HTTP_PORT"
             printf '    From your computer, open an SSH tunnel and browse http://localhost:%s\n' "$HTTP_PORT"
             printf '        ssh -L %s:127.0.0.1:%s <user>@<server>\n' "$HTTP_PORT" "$HTTP_PORT"
-            printf '    For permanent access, put a TLS reverse proxy (Caddy, nginx) in front of it: see README → HTTPS.\n'
+            printf '    For permanent access, put a TLS reverse proxy (Caddy, nginx) in front of it: see docs/configuration.md.\n'
             ;;
         *)
             info "Furnarius is running on $HTTP_BIND:$HTTP_PORT"
-            warn "The panel listens outside loopback over plain HTTP without TLS: passwords and session tokens travel unencrypted. Put a TLS reverse proxy in front of it (README → HTTPS) and do not expose port $HTTP_PORT to the internet."
+            warn "The panel listens outside loopback over plain HTTP without TLS: passwords and session tokens travel unencrypted. Put a TLS reverse proxy in front of it (docs/configuration.md) and do not expose port $HTTP_PORT to the internet."
             ;;
     esac
     if [ -f "$credentials" ]; then

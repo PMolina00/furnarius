@@ -185,36 +185,37 @@ fn admin_banner(
         (AdminEvent::FirstBoot, PasswordSource::Generated) => (
             "!",
             vec![
-                "PRIMER INICIO DETECTADO - CONFIGURACIÓN INICIAL DE ADMINISTRADOR".to_string(),
-                format!("Se creó la cuenta `admin`. La contraseña generada está en {path}"),
+                "FIRST START DETECTED - INITIAL ADMINISTRATOR SETUP".to_string(),
+                format!("The `admin` account was created. The generated password is in {path}"),
                 format!(
-                    "{}. Inicia sesión, cámbiala y borra ese archivo.",
+                    "{}. Log in, change it and delete that file.",
                     credentials_access_note()
                 ),
-                format!("Ingrese a {panel_url} e inicie sesión."),
+                format!("Open {panel_url} and log in."),
             ],
         ),
         (AdminEvent::FirstBoot, PasswordSource::Provided) => (
             "!",
             vec![
-                "PRIMER INICIO DETECTADO - CONFIGURACIÓN INICIAL DE ADMINISTRADOR".to_string(),
-                "Se creó la cuenta `admin` con la contraseña de ADMIN_PASSWORD.".to_string(),
-                format!("Ingrese a {panel_url} e inicie sesión."),
+                "FIRST START DETECTED - INITIAL ADMINISTRATOR SETUP".to_string(),
+                "The `admin` account was created with the password from ADMIN_PASSWORD."
+                    .to_string(),
+                format!("Open {panel_url} and log in."),
             ],
         ),
         (AdminEvent::Reset, PasswordSource::Generated) => (
             "+",
             vec![
-                format!("Contraseña de `admin` restablecida. La nueva contraseña está en {path};"),
-                "bórralo después de iniciar sesión.".to_string(),
-                format!("Puedes iniciar sesión inmediatamente en {panel_url}"),
+                format!("The `admin` password was reset. The new password is in {path};"),
+                "delete that file after logging in.".to_string(),
+                format!("You can log in right away at {panel_url}"),
             ],
         ),
         (AdminEvent::Reset, PasswordSource::Provided) => (
             "+",
             vec![
-                "Contraseña de `admin` restablecida con la contraseña indicada.".to_string(),
-                format!("Puedes iniciar sesión inmediatamente en {panel_url}"),
+                "The `admin` password was reset to the password provided.".to_string(),
+                format!("You can log in right away at {panel_url}"),
             ],
         ),
     };
@@ -231,9 +232,9 @@ fn admin_banner(
 /// of the folder, so promising "owner only" there would be false.
 fn credentials_access_note() -> &'static str {
     if cfg!(unix) {
-        "(solo legible por tu usuario)"
+        "(readable only by your user)"
     } else {
-        "(en Windows hereda los permisos de la carpeta data/)"
+        "(on Windows it inherits the permissions of the data/ folder)"
     }
 }
 
@@ -614,8 +615,8 @@ mod tests {
             Path::new("data/initial_credentials.txt"),
             PANEL_PORT,
         );
-        let owner_only = "(solo legible por tu usuario)";
-        let inherited = "(en Windows hereda los permisos de la carpeta data/)";
+        let owner_only = "(readable only by your user)";
+        let inherited = "(on Windows it inherits the permissions of the data/ folder)";
         assert_eq!(banner.contains(owner_only), cfg!(unix), "{banner}");
         assert_eq!(banner.contains(inherited), !cfg!(unix), "{banner}");
     }

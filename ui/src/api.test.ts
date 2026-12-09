@@ -58,7 +58,7 @@ describe('session expiry', () => {
     vi.unstubAllGlobals();
   });
 
-  it('T11 a 401 on an authenticated request clears the token, notifies once and rejects with ApiError', async () => {
+  it('a 401 on an authenticated request clears the token, notifies once and rejects with ApiError', async () => {
     const storage = memoryStorage({ [TOKEN_KEY]: 'old-jwt' });
     vi.stubGlobal('localStorage', storage);
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(401, { error: 'Unauthorized' })));
@@ -73,7 +73,7 @@ describe('session expiry', () => {
     expect(failure).toMatchObject({ status: 401 });
   });
 
-  it('T12 a 401 without a token (failed login) does not notify', async () => {
+  it('a 401 without a token (failed login) does not notify', async () => {
     vi.stubGlobal('localStorage', memoryStorage({}));
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(401, { error: 'Invalid credentials' })));
     const handler = vi.fn();
@@ -84,7 +84,7 @@ describe('session expiry', () => {
     expect(handler).not.toHaveBeenCalled();
   });
 
-  it('T13 a 403 keeps the token and does not notify', async () => {
+  it('a 403 keeps the token and does not notify', async () => {
     const storage = memoryStorage({ [TOKEN_KEY]: 'jwt' });
     vi.stubGlobal('localStorage', storage);
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(403, { error: 'Forbidden' })));
@@ -114,7 +114,7 @@ describe('api path encoding', () => {
     return String(fetchMock.mock.calls[0]?.[0]);
   }
 
-  it('T18: encodes the template id', async () => {
+  it('encodes the template id', async () => {
     await expect(requestedPath(() => api.getTemplate('a/b c?'))).resolves.toBe('/api/templates/a%2Fb%20c%3F');
   });
 
@@ -124,12 +124,12 @@ describe('api path encoding', () => {
     ['stopServer', (id: string) => api.stopServer(id)],
     ['restartServer', (id: string) => api.restartServer(id)],
     ['deleteServer', (id: string) => api.deleteServer(id, false)],
-  ])('T19: %s encodes the server uuid', async (_name, call) => {
+  ])('%s encodes the server uuid', async (_name, call) => {
     const path = await requestedPath(() => call('x/../y'));
     expect(path).toContain('x%2F..%2Fy');
   });
 
-  it('T16: deleteServer asks for the world data only when requested', async () => {
+  it('deleteServer asks for the world data only when requested', async () => {
     await expect(requestedPath(() => api.deleteServer('a b', true))).resolves.toBe('/api/servers/a%20b?delete_data=true');
     await expect(requestedPath(() => api.deleteServer('a b', false))).resolves.toBe('/api/servers/a%20b');
   });

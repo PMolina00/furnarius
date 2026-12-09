@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 export const INPUT_CLASSES =
   'h-9 w-full rounded-field border border-line bg-surface px-3 text-[13.5px] text-fg placeholder:text-muted transition focus:border-accent focus:outline-none focus:ring-[3px] focus:ring-accent/20';
 
-export const INPUT_ERROR_CLASSES = 'border-err focus:border-err focus:ring-err/20';
+const INPUT_ERROR_CLASSES = 'border-err focus:border-err focus:ring-err/20';
 
 interface FieldProps {
   label: ComponentChildren;

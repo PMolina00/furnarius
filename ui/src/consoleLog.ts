@@ -37,15 +37,15 @@ export const CLOSE_OUTPUT_ENDED = 4001;
 export const CONSOLE_STALE_AFTER_MS = 45_000;
 
 /** Close code the server sends when the user lost the console permission. */
-export const CLOSE_PERMISSION_REVOKED = 4003;
+const CLOSE_PERMISSION_REVOKED = 4003;
 /** Standard close code the server sends when a client message exceeds its size limit. */
 export const CLOSE_MESSAGE_TOO_BIG = 1009;
 /** Longest command in bytes; the server refuses more (containers with a TTY cap a line at 4095 bytes). */
 export const MAX_CONSOLE_COMMAND_BYTES = 2048;
 
-export type ConsoleInputErrorCode = 'too_long' | 'invalid_characters' | 'not_enabled' | 'unavailable';
+type ConsoleInputErrorCode = 'too_long' | 'invalid_characters' | 'not_enabled' | 'unavailable';
 
-export type ConsoleControlMessage = { type: 'heartbeat' } | { type: 'input_error'; code: ConsoleInputErrorCode | null };
+type ConsoleControlMessage = { type: 'heartbeat' } | { type: 'input_error'; code: ConsoleInputErrorCode | null };
 
 const INPUT_ERROR_CODES: readonly string[] = ['too_long', 'invalid_characters', 'not_enabled', 'unavailable'];
 

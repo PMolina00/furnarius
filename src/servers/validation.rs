@@ -985,7 +985,9 @@ resources:
         assert_eq!(eula.default, "", "the EULA must not be pre-accepted");
         assert!(eula.required);
         assert_eq!(
-            eula.agreement_url.as_ref().map(|url| url.as_str()),
+            eula.agreement_url
+                .as_ref()
+                .map(crate::templates::model::AgreementUrl::as_str),
             Some(EULA_URL)
         );
         let message = bad_request(validate_create_request(

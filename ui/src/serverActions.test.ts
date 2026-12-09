@@ -10,12 +10,12 @@ async function loadDeletionToast() {
 describe('deletionToast', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('T17: confirms that the world data was deleted', async () => {
+  it('confirms that the world data was deleted', async () => {
     const deletionToast = await loadDeletionToast();
     expect(deletionToast(true, true)).toEqual({ title: 'Servidor y datos del mundo eliminados' });
   });
 
-  it('T17: explains when the requested data deletion found nothing to delete', async () => {
+  it('explains when the requested data deletion found nothing to delete', async () => {
     const deletionToast = await loadDeletionToast();
     expect(deletionToast(true, false)).toEqual({
       title: 'Servidor eliminado',
@@ -23,7 +23,7 @@ describe('deletionToast', () => {
     });
   });
 
-  it('T17: stays plain when the data was not requested', async () => {
+  it('stays plain when the data was not requested', async () => {
     const deletionToast = await loadDeletionToast();
     expect(deletionToast(false, false)).toEqual({ title: 'Servidor eliminado' });
     expect(deletionToast(false, true)).toEqual({ title: 'Servidor eliminado' });

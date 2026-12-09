@@ -6,10 +6,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use rand_core::{OsRng, RngCore};
 use tracing::error;
 
-use crate::auth::secret::encode_hex;
+use crate::auth::secret::random_hex;
 use crate::error::AppError;
 
 /// How long a ticket can wait before it is redeemed; long enough for a slow handshake, short enough that a leaked
@@ -126,14 +125,11 @@ impl ConsoleTickets {
 }
 
 fn new_ticket() -> Result<String, AppError> {
-    let mut bytes = [0u8; TICKET_BYTES];
-    // `try_fill_bytes` instead of `fill_bytes`, which panics if the OS RNG fails.
-    OsRng.try_fill_bytes(&mut bytes).map_err(|err| {
+    random_hex::<TICKET_BYTES>().map_err(|err| {
         // The OS error stays in the logs; the client only learns that the ticket could not be issued.
         error!(error = %err, "OS random number generator failed while issuing a console ticket");
         AppError::Internal("Cannot generate a console ticket".into())
-    })?;
-    Ok(encode_hex(&bytes))
+    })
 }
 
 /// Rejects anything that cannot be a ticket (wrong length, non-hex, uppercase) without touching the store.

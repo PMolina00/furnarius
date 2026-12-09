@@ -171,7 +171,7 @@ describe('shouldAutoReconnect', () => {
 });
 
 describe('connectionBadge', () => {
-  it('T10 keeps the labels and tones of every connection state', () => {
+  it('keeps the labels and tones of every connection state', () => {
     expect(connectionBadge('connected', 0)).toEqual({ tone: 'ok', label: 'Conectado' });
     expect(connectionBadge('connecting', 0)).toEqual({ tone: 'info', label: 'Conectando…' });
     expect(connectionBadge('reconnecting', 3)).toEqual({ tone: 'info', label: 'Reconectando · intento 3' });

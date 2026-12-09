@@ -1,0 +1,10 @@
+{
+  "name": "furnarius-screenshots",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "Regenerates the README screenshots; development tool, never shipped in the binary.",
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
