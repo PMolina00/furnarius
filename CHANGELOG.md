@@ -5,6 +5,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Upgraded `jsonwebtoken` from 9.3.1 to 10.4.0 (>= 10.3.0 fixes GHSA-h395-gr6q-cpjc, a type confusion in claim
+  validation that could skip `nbf`/`exp` checks when the claim had the wrong JSON type). Furnarius was not exploitable:
+  it only accepts HS256 with `exp` required (a string or missing `exp` is rejected), and it never issues or enforces
+  `nbf`. A regression test now covers malformed and missing `exp`. The crypto backend is `aws-lc-rs`; the pure-Rust
+  alternative would have pulled in crates with open RustSec advisories.
+
 ### Changed
 
 - **Renamed from Hornero to Furnarius** before the first public release. The binary, crate, systemd unit, installer

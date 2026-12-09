@@ -28,7 +28,10 @@ sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runti
 # Authentication & Crypto
 argon2 = { version = "0.5", features = ["std"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
-jsonwebtoken = "9"
+# jsonwebtoken 10 needs an explicit crypto backend. aws_lc_rs is the only one that does not pull in the unused `rsa`,
+# `curve25519-dalek` and `crypto-bigint` crates, which carry open RustSec advisories (rust_crypto); it also compiles
+# for the musl targets. Only HS256 is used, so PEM/ASN.1 key parsing (default features) is switched off.
+jsonwebtoken = { version = "10.3", default-features = false, features = ["aws_lc_rs"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 

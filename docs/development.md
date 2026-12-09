@@ -4,6 +4,8 @@
 
 * **Rust 1.88 or newer** (stable) with `cargo`.
 * **Node.js 20+** and **npm**.
+* A **C compiler** (and **NASM** on Windows) to build `aws-lc-sys`, the crypto backend of `jsonwebtoken`. On Windows
+  the simplest route is to build inside WSL2.
 * **Docker Engine** (Linux: access to `/var/run/docker.sock`) or Docker Desktop with the WSL2 backend (Windows,
   named pipe `//./pipe/docker_engine`) to actually run game servers. The daemon starts without Docker and keeps
   retrying in the background.

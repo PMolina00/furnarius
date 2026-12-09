@@ -238,4 +238,44 @@ mod tests {
             "username leaked: {payload}"
         );
     }
+
+    /// Regression test for GHSA-h395-gr6q-cpjc (jsonwebtoken < 10.3.0): a time claim with the wrong JSON type was
+    /// treated as absent and its check skipped. A correctly signed token whose `exp` is a string, or whose `exp`
+    /// is missing, must never authenticate.
+    #[test]
+    fn token_with_malformed_or_missing_exp_is_rejected() {
+        let secret = b"test_jwt_secret_key_123456789_abcdef";
+        let keys = JwtKeys::from_secret(secret);
+        let sign = |claims: serde_json::Value| {
+            encode(
+                &Header::default(),
+                &claims,
+                &jsonwebtoken::EncodingKey::from_secret(secret),
+            )
+            .unwrap()
+        };
+
+        // Control: the same shape with a numeric, future `exp` is accepted.
+        let valid = sign(serde_json::json!({ "sub": 1, "exp": 99_999_999_999_u64 }));
+        assert!(verify_jwt(&valid, &keys).is_ok());
+
+        let malformed = [
+            serde_json::json!({ "sub": 1, "exp": "99999999999" }),
+            serde_json::json!({ "sub": 1, "exp": "never" }),
+            serde_json::json!({ "sub": 1, "exp": null }),
+            serde_json::json!({ "sub": 1 }),
+            serde_json::json!({ "sub": 1, "exp": 99_999_999_999_u64, "nbf": "99999999999" }),
+        ];
+        for claims in malformed {
+            let token = sign(claims.clone());
+            let result = verify_jwt(&token, &keys);
+            // The last case only adds a bogus `nbf`, which Furnarius neither issues nor enforces; it must still
+            // be a valid signature and expiry, not an error caused by the library skipping a check.
+            if claims.get("nbf").is_some() {
+                assert!(result.is_ok(), "{claims}: {result:?}");
+            } else {
+                assert!(result.is_err(), "{claims} must be rejected");
+            }
+        }
+    }
 }
