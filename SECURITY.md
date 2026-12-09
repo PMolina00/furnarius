@@ -82,7 +82,7 @@ We will not take legal action against researchers who act in good faith: test on
 
 Until 1.0, follow these recommendations:
 
-- Keep the default `BIND_ADDRESS=127.0.0.1` and reach the panel through an SSH tunnel or a TLS reverse proxy (see the README, "HTTPS con reverse proxy"). Never expose its port directly to the internet.
+- Keep the default `BIND_ADDRESS=127.0.0.1` and reach the panel through an SSH tunnel or a TLS reverse proxy (see [`docs/configuration.md`](docs/configuration.md#https-with-a-reverse-proxy)). Never expose its port directly to the internet.
 - Let Furnarius generate the session key (`data/jwt_secret`, `0600`), or set `JWT_SECRET` to at least 32 random bytes. Protect and back up `data/` as a secret.
 - Change the initial `admin` password and delete `data/initial_credentials.txt`.
 - Remember that the user running the daemon is in the `docker` group, which is root-equivalent: run nothing else under that user.

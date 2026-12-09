@@ -88,7 +88,8 @@ const json = (body) => ({ status: 200, contentType: 'application/json', body: JS
 
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
+  // An English browser and no saved preference, so the UI starts in its default language.
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark', locale: 'en-US' });
 
   await page.route('**/api/servers', (route) =>
     route.request().method() === 'GET' ? route.fulfill(json(servers)) : route.continue(),
@@ -120,7 +121,7 @@ try {
 
   await page.goto(`${baseUrl}/servidores`);
   await page.getByText('Survival Island').first().waitFor();
-  await page.getByRole('button', { name: /Nuevo servidor/ }).first().click();
+  await page.getByRole('button', { name: /New server/ }).first().click();
   await page.getByRole('dialog').waitFor();
   await page.screenshot({ path: `${outDir}/deploy-wizard.png` });
 } finally {

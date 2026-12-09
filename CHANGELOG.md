@@ -26,6 +26,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The web UI is available in English (default) and Spanish. The language follows the saved choice or the browser
+  language and can be switched on the login screen, in the sidebar and on the account page.
 - `THIRD-PARTY-LICENSES.txt` in release archives, `deny.toml` license and source policy, and CI jobs with stable
   names (`fmt`, `clippy`, `Rust tests`, `UI tests`, `cargo-audit`, `cargo-deny`, `npm audit`, `gitleaks`).
 - `scripts/screenshots/` regenerates the README screenshots from the real UI with demo data.
