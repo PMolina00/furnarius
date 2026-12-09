@@ -32,6 +32,7 @@ cd ui && npm ci && npm test && npm run build
 
 - No `unwrap`/`expect`/`panic!` in production Rust; no Docker CLI or shell calls; no blocking in async code.
 - TypeScript strict: no `any`, `@ts-ignore` or non-null assertions.
+- UI text goes into both `ui/src/i18n/en.ts` and `ui/src/i18n/es.ts`, never inline in components.
 - No HTTP polling; real-time data goes over WebSockets.
 - No secrets, keys or hard-coded fallback credentials in code, logs or commits. Never touch `data/` or `.env` files.
 - Authorization and input validation are enforced on the server for every endpoint.
