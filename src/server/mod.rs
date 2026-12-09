@@ -164,8 +164,12 @@ async fn static_file_or_spa_handler(uri: axum::http::Uri) -> Response {
     match EmbeddedAssets::get(path) {
         Some(file) => {
             let mime = mime_guess::from_path(path).first_or_octet_stream();
-            let content_type = HeaderValue::from_str(mime.as_ref())
-                .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"));
+            let content_type = if mime == mime_guess::mime::TEXT_HTML {
+                HeaderValue::from_static("text/html; charset=utf-8")
+            } else {
+                HeaderValue::from_str(mime.as_ref())
+                    .unwrap_or_else(|_| HeaderValue::from_static("application/octet-stream"))
+            };
 
             (
                 StatusCode::OK,
