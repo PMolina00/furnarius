@@ -116,7 +116,7 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Draft GitHub release
+    name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: binary
     runs-on: ubuntu-latest
@@ -133,12 +133,29 @@ jobs:
         run: |
           cp scripts/install.sh dist/
           cd dist && sha256sum -- *.tar.gz install.sh > SHA256SUMS && cat SHA256SUMS
-      # A draft, so a maintainer reviews the notes and assets before anyone can download them.
-      - name: Create draft release
+      # The release is published straight away (not as a draft): a draft is invisible to
+      # releases/latest/download/install.sh, so the documented install command would fail until someone remembered
+      # to publish it. Publishing is only reached after the build job (tag = crate version, static binaries that run)
+      # and the checks below passed. Replace the generated notes afterwards with `gh release edit <tag> --notes-file`.
+      - name: Verify the assets before publishing
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          for arch in x86_64 aarch64; do
+            name="furnarius-${arch}-linux"
+            for entry in furnarius LICENSE NOTICE THIRD-PARTY-LICENSES.txt templates/; do
+              tar -tzf "$name.tar.gz" | grep -qx "$name/$entry" || { echo "::error::$name.tar.gz lacks $entry"; exit 1; }
+            done
+          done
+          tar -xzf furnarius-x86_64-linux.tar.gz
+          version=$(./furnarius-x86_64-linux/furnarius --version)
+          [ "$version" = "furnarius ${GITHUB_REF_NAME#v}" ] || { echo "::error::Binary reports '$version', tag is $GITHUB_REF_NAME"; exit 1; }
+          rm -rf furnarius-x86_64-linux
+      - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/*.tar.gz dist/install.sh dist/SHA256SUMS \
-            --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME" $prerelease
+            --verify-tag --generate-notes --title "$GITHUB_REF_NAME" $prerelease

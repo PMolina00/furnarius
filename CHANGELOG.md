@@ -5,6 +5,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+First public release. Furnarius is a self-hosted panel for deploying and running game servers in Docker containers: a
+single static Rust binary (`x86_64` and `aarch64`) with an embedded Preact web UI, a game-agnostic YAML template
+system (Minecraft Paper and Valheim included), live WebSocket consoles, role-based access, hardened containers and a
+one-line installer for Ubuntu and Debian.
+
+### Security
+
+- Upgraded `jsonwebtoken` from 9.3.1 to 10.4.0 (>= 10.3.0 fixes GHSA-h395-gr6q-cpjc, a type confusion in claim
+  validation that could skip `nbf`/`exp` checks when the claim had the wrong JSON type). Furnarius was not exploitable:
+  it only accepts HS256 with `exp` required (a string or missing `exp` is rejected), and it never issues or enforces
+  `nbf`. A regression test now covers malformed and missing `exp`. The crypto backend is `aws-lc-rs`; the pure-Rust
+  alternative would have pulled in crates with open RustSec advisories.
+
 ### Changed
 
 - **Renamed from Hornero to Furnarius** before the first public release. The binary, crate, systemd unit, installer
@@ -28,6 +43,10 @@ All notable changes to this project are documented here. The format follows
 - Malformed JSON request bodies are answered with the standard `{"success": false, "error": ...}` envelope, and an
   invalid session token no longer reveals the internal error name.
 - Command line mistakes are reported on stderr and exit with status 2.
+- The declared minimum Rust version is 1.94, the oldest toolchain that can build the locked dependencies (it was
+  declared as 1.88, which no longer compiled), and CI now builds with it.
+- The release workflow publishes the GitHub release itself once the archives, checksums and binary version are
+  verified, instead of leaving a draft that hid the installer's `releases/latest/download/` URL.
 - CLI output (`status`, `stop`, `--daemon`, help) and the first-start/reset banners are printed in English.
 - Dependencies updated (sqlx 0.9, serde_json, url, tokio; Vite 8, Vitest 5, TypeScript 7), clearing every open
   RustSec and npm advisory except the informational `chrono` unmaintained notice.
@@ -35,7 +54,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - `furnarius --version` (`-V`), a fuller `--help`, `.gitattributes` (LF for shell scripts) and `.editorconfig`.
-- Crate metadata: `rust-version` (1.88), keywords and categories.
+- Crate metadata: `rust-version` (1.94, checked by the `MSRV` CI job), keywords and categories.
 - The web UI is available in English (default) and Spanish. The language follows the saved choice or the browser
   language and can be switched on the login screen, in the sidebar and on the account page.
 - `THIRD-PARTY-LICENSES.txt` in release archives, `deny.toml` license and source policy, and CI jobs with stable
@@ -50,9 +69,13 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - The installer uses the portable `cp -R`.
+- `GET /` now answers `text/html; charset=utf-8` (it was served without a charset).
 - Tests that open `sqlite::memory:` no longer fail at random (an in-memory database lives in a single connection).
 
 ## History before the rename
 
 Versions up to `0.2.0-rc.1` were developed under the name **Hornero** (2026-09-30 to 2026-10-04) and were never
 published as releases; the first public release of Furnarius is `0.2.0`.
+
+[Unreleased]: https://github.com/PMolina00/furnarius/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/PMolina00/furnarius/releases/tag/v0.2.0

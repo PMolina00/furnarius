@@ -1,14 +1,13 @@
 # 🐦 Furnarius
 
-**English** | [Español](README.es.md)
-
 > **Ultra-lightweight, multi-arch game server manager and control panel**, compiled as a single static Rust binary with an embedded Preact web UI.
 
+**English** | [Español](README.es.md)
+
 [![CI](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml/badge.svg)](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/PMolina00/furnarius?sort=semver)](https://github.com/PMolina00/furnarius/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Rust Version](https://img.shields.io/badge/Rust-1.88%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
-[![Preact](https://img.shields.io/badge/Frontend-Preact%20%2B%20Vite%20%2B%20TS-673ab7.svg?logo=preact)](https://preactjs.com/)
-[![Docker API](https://img.shields.io/badge/Docker-Bollard%20(Zero%20CLI)-2496ed.svg?logo=docker)](https://github.com/fussybeaver/bollard)
+[![Rust Version](https://img.shields.io/badge/Rust-1.94%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
 [![Architecture](https://img.shields.io/badge/Arch-x86__64%20%7C%20AArch64-blue.svg)](#install)
 
 > [!WARNING]
@@ -134,7 +133,7 @@ Furnarius is **pre-1.0** and not yet recommended for internet-facing servers. Wh
 
 ```mermaid
 flowchart LR
-    V01["v0.1<br/>Foundation ✅"] --> V02["v0.2<br/>Ready to publish 🔒"]
+    V01["v0.1<br/>Foundation ✅"] --> V02["v0.2<br/>First public release ✅"]
     V02 --> V03["v0.3<br/>Day-to-day operation 🎮"]
     V03 --> V04["v0.4<br/>Install and releases 🚀"]
     V04 --> V05["v0.5<br/>Observability and backups 📊"]
@@ -155,7 +154,7 @@ flowchart LR
 - [x] Live log console over binary WebSocket with reconnection.
 - [x] Panel with side navigation, server table, statuses, filters, toasts, safe deletion and mobile layout.
 
-### 🔒 v0.2 — Ready to publish *(blocking before recommending it)*
+### ✅ v0.2 — First public release
 
 - [x] `JWT_SECRET` required or randomly generated and stored with `0600`; no default value.
 - [x] Per-role authorization on every server endpoint.
@@ -166,7 +165,7 @@ flowchart LR
 - [x] HTTP security headers (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
 - [x] Replace the deprecated `serde_yaml` with a maintained alternative.
 - [x] Final project name.
-- [ ] CI, Dependabot and dependency audits green.
+- [x] CI, Dependabot and dependency audits green.
 
 ### 🎮 v0.3 — Day-to-day operation
 

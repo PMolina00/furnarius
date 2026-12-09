@@ -79,6 +79,20 @@ async fn only_api_responses_and_not_the_ui_are_marked_no_store() {
 }
 
 #[tokio::test]
+async fn the_index_page_declares_its_charset_on_the_root_and_on_spa_routes() {
+    let (state, _dir) = test_state().await;
+    for uri in ["/", "/index.html", "/some/client/route"] {
+        let response = send_raw(&state, Method::GET, uri).await;
+        assert_eq!(response.status(), StatusCode::OK, "{uri}");
+        assert_eq!(
+            header_text(&response, header::CONTENT_TYPE),
+            Some("text/html; charset=utf-8"),
+            "{uri}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn unknown_api_paths_answer_a_json_404_instead_of_the_spa() {
     let (state, _dir) = test_state().await;
     for (method, uri) in [
