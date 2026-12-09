@@ -51,7 +51,7 @@ const FIELDS_BEFORE_ENV: DeployField[] = ['template', 'name'];
 const FIELDS_AFTER_ENV: DeployField[] = ['port', 'memory'];
 
 /** Same limit the backend enforces, counted in code points so emoji count once. */
-export const MAX_SERVER_NAME_CHARS = 64;
+const MAX_SERVER_NAME_CHARS = 64;
 
 export function serverNameError(name: string): string | undefined {
   const trimmed = name.trim();

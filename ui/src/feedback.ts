@@ -2,7 +2,7 @@ import { signal } from '@preact/signals';
 
 export type ToastKind = 'success' | 'error' | 'info';
 
-export interface Toast {
+interface Toast {
   id: number;
   kind: ToastKind;
   title: string;
@@ -24,12 +24,12 @@ export function showToast(kind: ToastKind, title: string, detail?: string): void
   setTimeout(() => dismissToast(id), TOAST_LIFETIME_MS);
 }
 
-export interface ConfirmationOption {
+interface ConfirmationOption {
   label: string;
   warning: string;
 }
 
-export interface ConfirmationRequest {
+interface ConfirmationRequest {
   title: string;
   message: string;
   confirmLabel: string;
