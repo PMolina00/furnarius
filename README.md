@@ -33,7 +33,7 @@ Further documentation: [configuration and HTTPS](docs/configuration.md) · [game
 
 **Furnarius** is a self-hosted panel to deploy and run game servers in Docker containers, a lightweight alternative to Pterodactyl, PufferPanel or AMP. It is built around four ideas:
 
-1. **Minimal footprint:** under **20 MB of RAM** at idle and a single self-contained binary.
+1. **Minimal footprint:** a small memory footprint (about **30 MB of RSS** at idle, measured on a glibc build) and a single self-contained binary.
 2. **No runtime dependencies:** the web UI (Preact + TypeScript + Vite) is embedded in the executable with `rust-embed`. No Node.js, Nginx or external web server.
 3. **Docker through its API only:** every container and image operation goes through the Docker Engine API via `bollard`. The daemon never runs `docker` or a shell.
 4. **Cross-architecture:** it detects the CPU (`x86_64` or `aarch64`) and picks the template image for it. For x86-only games on ARM hosts it will inject an emulation layer (FEX-Emu) with control over the TSO memory model; *in development:* FEX-Emu injection is not implemented yet.
