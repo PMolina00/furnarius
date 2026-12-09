@@ -112,7 +112,7 @@ async fn docker_failures_do_not_leak_engine_details() {
         Method::POST,
         "/api/servers",
         Some(&bearer),
-        Some(json!({"name": "x", "template_id": "minecraft-paper", "port": 25565})),
+        Some(json!({"name": "x", "template_id": "minecraft-paper", "port": 25565, "environment": {"EULA": "TRUE"}})),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);

@@ -58,7 +58,7 @@ fn conflict_message(result: Result<impl std::fmt::Debug, AppError>) -> String {
 }
 
 async fn count(db: &DbPool, table: &str) -> i64 {
-    sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
         .fetch_one(db)
         .await
         .unwrap()
@@ -482,10 +482,12 @@ async fn out_of_range_numeric_columns_are_internal_errors_instead_of_wrapping() 
         insert_server(&db, &new_server("uuid-1", 30000), &[])
             .await
             .unwrap();
-        sqlx::query(&format!("UPDATE servers SET {column} = {value}"))
-            .execute(&db)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE servers SET {column} = {value}"
+        )))
+        .execute(&db)
+        .await
+        .unwrap();
 
         for result in [
             list_servers(&db).await.map(|_| ()),

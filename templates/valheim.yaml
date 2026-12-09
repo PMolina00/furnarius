@@ -11,7 +11,7 @@ emulation:
   required_on_arm64: true
   layer: "fex-emu"
   tso_enabled: false
-  rootfs_path: "/var/lib/hornero/rootfs/ubuntu-x86_64"
+  rootfs_path: "/var/lib/furnarius/rootfs/ubuntu-x86_64"
 ports:
   - port: 2456
     protocol: "udp"

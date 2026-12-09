@@ -413,9 +413,9 @@ async fn detailed_view(
     }
 }
 
-/// Docker container name: `hornero-` plus the first 8 hex digits of the server uuid.
+/// Docker container name: `furnarius-` plus the first 8 hex digits of the server uuid.
 pub(crate) fn container_name_for(uuid: &Uuid) -> String {
-    format!("hornero-{:08x}", uuid.as_fields().0)
+    format!("furnarius-{:08x}", uuid.as_fields().0)
 }
 
 #[cfg(test)]
@@ -465,7 +465,7 @@ mod tests {
 
     // Regression: the name used to be built by slicing the uuid string.
     #[test]
-    fn container_name_is_hornero_plus_the_first_eight_characters_of_the_uuid() {
+    fn container_name_is_furnarius_plus_the_first_eight_characters_of_the_uuid() {
         let fixed = Uuid::parse_str("0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d").unwrap();
         let uuids = std::iter::once(fixed).chain((0..100).map(|_| Uuid::new_v4()));
 
@@ -473,7 +473,7 @@ mod tests {
             let hyphenated = uuid.to_string();
             assert_eq!(
                 container_name_for(&uuid),
-                format!("hornero-{}", &hyphenated[..8])
+                format!("furnarius-{}", &hyphenated[..8])
             );
         }
     }

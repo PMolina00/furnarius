@@ -4,8 +4,9 @@ description: "High-performance Minecraft server implementation aimed at fixing g
 category: "Survival"
 architecture_native: "universal"
 images:
-  amd64: "itzg/minecraft-server:java25"
-  arm64: "itzg/minecraft-server:java25"
+  # Tag and digest pinned together (multi-arch index resolved on 2026-12-08); update both at once, like Valheim.
+  amd64: "itzg/minecraft-server:java25@sha256:b660e538bf8b25ea4a2608d667fab21e11c381cba66c85477bb466191b90f620"
+  arm64: "itzg/minecraft-server:java25@sha256:b660e538bf8b25ea4a2608d667fab21e11c381cba66c85477bb466191b90f620"
 emulation:
   required_on_arm64: false
   layer: "none"
@@ -15,10 +16,11 @@ ports:
     protocol: "tcp"
     description: "Default Minecraft Game Port"
 environment:
+  # Never give it a default: the user must accept the Minecraft EULA explicitly when deploying (see agreement_url).
   EULA:
-    default: "TRUE"
-    description: "Accept Mojang EULA"
+    description: "I have read and accept the Minecraft End User License Agreement (EULA)"
     required: true
+    agreement_url: "https://www.minecraft.net/en-us/eula"
   TYPE:
     default: "PAPER"
     description: "Server type flavor"

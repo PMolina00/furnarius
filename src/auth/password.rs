@@ -8,7 +8,7 @@ use crate::auth::hash_password;
 use crate::auth::secret::encode_hex;
 use crate::error::AppError;
 
-/// Minimum length (in characters) of any password Hornero sets: user creation, password changes,
+/// Minimum length (in characters) of any password Furnarius sets: user creation, password changes,
 /// `ADMIN_PASSWORD` and `reset-password`.
 pub const MIN_PASSWORD_CHARS: usize = 12;
 /// Upper bound so a single login or password change cannot make Argon2 hash an arbitrarily large input.
@@ -170,7 +170,7 @@ mod tests {
     }
 
     /// Set only in the child process started by `unknown_user_login_verifies_against_the_dummy_hash`.
-    const DUMMY_PROBE_ENV: &str = "HORNERO_TEST_DUMMY_HASH_PROBE";
+    const DUMMY_PROBE_ENV: &str = "FURNARIUS_TEST_DUMMY_HASH_PROBE";
 
     /// Does work only inside the child process started by `unknown_user_login_verifies_against_the_dummy_hash`
     /// (a fresh process, where nothing has computed the dummy hash yet); otherwise it returns immediately.

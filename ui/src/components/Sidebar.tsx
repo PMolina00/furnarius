@@ -34,7 +34,7 @@ function Brand() {
         <Icon name="nest" />
       </span>
       <div className="leading-tight">
-        <p className="text-sm font-bold text-fg">Hornero</p>
+        <p className="text-sm font-bold text-fg">Furnarius</p>
         <p className="font-mono text-[10.5px] text-muted">v{__APP_VERSION__}</p>
       </div>
     </div>

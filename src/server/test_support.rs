@@ -19,7 +19,7 @@ use crate::server::{create_router, AppState};
 use crate::templates::TemplateManager;
 
 /// Test-only signing secret (>= 32 bytes). Never used outside `#[cfg(test)]` code.
-pub(crate) const TEST_JWT_SECRET: &[u8] = b"hornero-router-tests-secret-0123456789abcdef";
+pub(crate) const TEST_JWT_SECRET: &[u8] = b"furnarius-router-tests-secret-0123456789abcdef";
 
 /// Upper bound for collected response bodies; generous because the SPA fallback returns `index.html`.
 const MAX_TEST_BODY_BYTES: usize = 16 * 1024 * 1024;
@@ -30,7 +30,7 @@ pub(crate) struct TestDir(PathBuf);
 impl TestDir {
     pub(crate) fn new() -> Self {
         let dir =
-            std::env::temp_dir().join(format!("hornero-router-test-{}", uuid::Uuid::new_v4()));
+            std::env::temp_dir().join(format!("furnarius-router-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         Self(dir)
     }

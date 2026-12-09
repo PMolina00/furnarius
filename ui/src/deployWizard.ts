@@ -95,14 +95,25 @@ export function applyTemplate(draft: DeployDraft, previous: GameTemplate | undef
   return keepsTypedName ? { ...fresh, name: draft.name } : fresh;
 }
 
-/** Variables the template leaves to the user: required and without a default, sorted for a stable form order. */
+/** The value that accepts an agreement variable; the backend accepts nothing else. */
+export const AGREEMENT_ACCEPTED = 'TRUE';
+
+/** Agreements (such as a game EULA) are always shown, even if a template gave them a default: only the user accepts. */
+export function isAgreement(variable: EnvVariable): boolean {
+  return variable.agreement_url !== undefined;
+}
+
+/** Variables the template leaves to the user (required without a default, or agreements), sorted for a stable form order. */
 export function userSuppliedVariables(template: GameTemplate): Array<[string, EnvVariable]> {
   return Object.entries(template.environment)
-    .filter(([, variable]) => variable.required && variable.default === '')
+    .filter(([, variable]) => isAgreement(variable) || (variable.required && variable.default === ''))
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
 export function envValueError(value: string, variable: EnvVariable): string | undefined {
+  if (isAgreement(variable)) {
+    return value === AGREEMENT_ACCEPTED ? undefined : 'Tienes que leer y aceptar el acuerdo para desplegar este juego.';
+  }
   if (value.trim() === '') return variable.required ? 'Este campo es obligatorio.' : undefined;
   // Code points, like the backend counts characters.
   if (variable.min_length !== undefined && [...value].length < variable.min_length) {

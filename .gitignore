@@ -57,3 +57,6 @@ ehthumbs.db
 desktop.ini
 $RECYCLE.BIN/
 .DS_Store
+
+# Local AI work notes (never published)
+.ai-work/

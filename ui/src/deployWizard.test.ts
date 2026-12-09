@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ApiError } from './api';
 import {
+  AGREEMENT_ACCEPTED,
   applyTemplate,
   buildCreatePayload,
   canJumpTo,
@@ -11,6 +12,7 @@ import {
   firstErrorField,
   firstInvalidStep,
   initialDraft,
+  isAgreement,
   nextStep,
   portError,
   previousStep,
@@ -241,5 +243,35 @@ describe('environment in the wizard', () => {
     const next = template({ id: 'minecraft', name: 'Minecraft' });
     const result = applyTemplate(draft({ environment: { SERVER_PASS: 'abcde' } }), previous, next);
     expect(result.environment).toEqual({});
+  });
+});
+
+describe('third-party agreements (Minecraft EULA)', () => {
+  const eula = variable({ agreement_url: 'https://www.minecraft.net/en-us/eula' });
+
+  it('T21: an agreement is shown to the user even when a template gives it a default', () => {
+    const t = templateWithEnvironment({ EULA: variable({ ...eula, default: 'TRUE' }), OTHER: variable({ default: 'x' }) });
+    expect(userSuppliedVariables(t).map(([key]) => key)).toEqual(['EULA']);
+    expect(isAgreement(eula)).toBe(true);
+    expect(isAgreement(variable())).toBe(false);
+  });
+
+  it('T22: the deploy is blocked until the user accepts explicitly, and the payload carries the acceptance', () => {
+    const t = templateWithEnvironment({ EULA: eula });
+    const notAccepted = stepErrors('game', draft(), t);
+    expect(notAccepted['env:EULA']).toBe('Tienes que leer y aceptar el acuerdo para desplegar este juego.');
+    expect(firstInvalidStep(draft(), t)).toBe('game');
+    for (const refused of ['', 'true', 'yes', 'FALSE']) {
+      expect(envValueError(refused, eula)).toBeDefined();
+    }
+
+    const accepted = draft({ environment: { EULA: AGREEMENT_ACCEPTED } });
+    expect(stepErrors('review', accepted, t)['env:EULA']).toBeUndefined();
+    expect(buildCreatePayload(accepted).environment).toEqual({ EULA: 'TRUE' });
+  });
+
+  it('T23: a new draft never starts with the agreement accepted', () => {
+    const t = templateWithEnvironment({ EULA: variable({ ...eula, default: 'TRUE' }) });
+    expect(draftForTemplate(t).environment).toEqual({});
   });
 });

@@ -20,7 +20,7 @@ async fn main() -> ExitCode {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "hornero=info".into()),
+                .unwrap_or_else(|_| "furnarius=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();
@@ -30,7 +30,7 @@ async fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             // The only place a fatal error is logged, so a failed start produces exactly one ERROR line.
-            error!(error = %err, "Hornero stopped because of an error");
+            error!(error = %err, "Furnarius stopped because of an error");
             ExitCode::FAILURE
         }
     }

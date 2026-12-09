@@ -8,9 +8,14 @@ use crate::servers::model::{GameServer, ServerResources};
 use crate::servers::ports::{PortProtocol, PublishedPort};
 use crate::servers::status::{ExitCodeUpdate, ServerStatus, StatusChange};
 
-const SERVER_COLUMNS: &str =
-    "id, uuid, name, template_id, container_id, status, exit_code, port, memory_mb, \
-     cpu_shares, environment, created_at, updated_at";
+/// Columns of a full `servers` row. A macro rather than a constant so every query stays a string literal, which
+/// sqlx accepts as audited SQL (no runtime formatting).
+macro_rules! server_columns {
+    () => {
+        "id, uuid, name, template_id, container_id, status, exit_code, port, memory_mb, \
+         cpu_shares, environment, created_at, updated_at"
+    };
+}
 
 /// A `servers` row as stored: SQLite integers are `i64`, so the numeric columns are checked before they become
 /// the API types.
@@ -133,8 +138,10 @@ pub async fn insert_server(
 
 /// Every server, newest first, with its published ports.
 pub async fn list_servers(db: &DbPool) -> Result<Vec<GameServer>, AppError> {
-    let rows: Vec<ServerRow> = sqlx::query_as(&format!(
-        "SELECT {SERVER_COLUMNS} FROM servers ORDER BY id DESC"
+    let rows: Vec<ServerRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        server_columns!(),
+        " FROM servers ORDER BY id DESC"
     ))
     .fetch_all(db)
     .await?;
@@ -161,8 +168,10 @@ pub async fn list_servers(db: &DbPool) -> Result<Vec<GameServer>, AppError> {
 
 /// The server with this uuid, with its published ports.
 pub async fn find_server(db: &DbPool, uuid: &str) -> Result<Option<GameServer>, AppError> {
-    let row: Option<ServerRow> = sqlx::query_as(&format!(
-        "SELECT {SERVER_COLUMNS} FROM servers WHERE uuid = ?"
+    let row: Option<ServerRow> = sqlx::query_as(concat!(
+        "SELECT ",
+        server_columns!(),
+        " FROM servers WHERE uuid = ?"
     ))
     .bind(uuid)
     .fetch_optional(db)
@@ -291,7 +300,7 @@ pub async fn container_ids(db: &DbPool) -> Result<Vec<String>, AppError> {
 }
 
 /// Applies a status change to the server owning `container_id`; returns whether a row changed. Containers not
-/// managed by Hornero and unchanged values are no-ops, so `updated_at` only moves on real changes.
+/// managed by Furnarius and unchanged values are no-ops, so `updated_at` only moves on real changes.
 pub async fn apply_status_change(
     db: &DbPool,
     container_id: &str,

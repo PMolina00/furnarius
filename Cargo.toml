@@ -1,11 +1,11 @@
 [package]
-name = "hornero"
+name = "furnarius"
 version = "0.1.0"
 edition = "2021"
 authors = ["Pablo E. Molina"]
 description = "Ultra-lightweight, multi-arch game server manager daemon"
 license = "Apache-2.0"
-repository = "https://github.com/PMolina00/hornero"
+repository = "https://github.com/PMolina00/furnarius"
 readme = "README.md"
 
 [dependencies]
@@ -20,7 +20,7 @@ axum = { version = "0.8", features = ["ws", "macros"] }
 bollard = "0.18"
 
 # Database (Embedded SQLite async)
-sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio", "macros"] }
 
 # Authentication & Crypto
 argon2 = { version = "0.5", features = ["std"] }

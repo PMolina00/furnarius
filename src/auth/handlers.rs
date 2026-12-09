@@ -210,12 +210,12 @@ pub async fn change_password_handler(
     if !is_self {
         user.require(Permission::ManageUsers)?;
     }
-    let can_manage_users = user.role.allows(Permission::ManageUsers);
-
     validate_new_password(&payload.new_password)?;
 
-    // Users who cannot manage accounts must prove they know their current password before changing it
-    if is_self && !can_manage_users {
+    // Everyone, administrators included, must prove they know their current password before changing their own:
+    // a stolen session token alone must not be enough to take over the account. Administrators resetting
+    // somebody else's password do not need that user's password.
+    if is_self {
         let current_pw = payload
             .current_password
             .ok_or_else(|| AppError::BadRequest("Current password is required".into()))?;

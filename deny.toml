@@ -1,0 +1,41 @@
+# cargo-deny policy (https://embarkstudios.github.io/cargo-deny/). CI runs `cargo deny check`.
+# It enforces rules.md §3.5: permissive licenses only (no GPL/AGPL/SSPL in the binary), crates.io as the only
+# source, and no known vulnerabilities unless an accepted risk is documented here.
+
+[graph]
+all-features = false
+
+[advisories]
+version = 2
+yanked = "warn"
+ignore = [
+    # chrono is flagged as unmaintained; there is no fixed release. Furnarius only uses it for UTC timestamps
+    # (RFC 3339 strings and JWT expiry), so the exposure is low. Pending: replace it with `jiff` or `time`.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no fix available; only used for UTC timestamps" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Licenses found in the dependency tree today, all compatible with Apache-2.0 for a statically linked binary
+# (rules.md §3.5). Add others from that list only when a new dependency needs them.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "BSL-1.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

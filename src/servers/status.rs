@@ -15,7 +15,7 @@ pub enum ServerStatus {
     Restarting,
     Paused,
     Stopped,
-    /// The container no longer exists in Docker (removed outside Hornero).
+    /// The container no longer exists in Docker (removed outside Furnarius).
     Missing,
 }
 
@@ -45,7 +45,7 @@ pub struct StatusChange {
     pub exit_code: ExitCodeUpdate,
 }
 
-/// Docker container events Hornero follows (anything else cannot change a server's status). `stop`, `kill` and
+/// Docker container events Furnarius follows (anything else cannot change a server's status). `stop`, `kill` and
 /// `restart` always come with a `die`/`start`, so following those alone avoids double writes.
 pub const FOLLOWED_EVENTS: [&str; 5] = ["start", "die", "pause", "unpause", "destroy"];
 

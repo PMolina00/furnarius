@@ -1,4 +1,4 @@
-//! Local control channel of the daemon: `hornero stop` and `hornero status` talk to the running process through a
+//! Local control channel of the daemon: `furnarius stop` and `furnarius status` talk to the running process through a
 //! Unix socket (Linux) or a named pipe (Windows) instead of killing it from the outside.
 //!
 //! Pipe names can be enumerated by any local user, so the endpoint alone is not the protection: every request must
@@ -30,10 +30,10 @@ use windows as transport;
 
 /// Directory of the daemon's runtime files, relative to the working directory like the rest of `data/`.
 pub const DATA_DIR: &str = "data";
-pub const PID_FILE_NAME: &str = "hornero.pid";
-pub const CONTROL_FILE_NAME: &str = "hornero.control";
+pub const PID_FILE_NAME: &str = "furnarius.pid";
+pub const CONTROL_FILE_NAME: &str = "furnarius.control";
 #[cfg(unix)]
-const SOCKET_FILE_NAME: &str = "hornero.sock";
+const SOCKET_FILE_NAME: &str = "furnarius.sock";
 
 const TOKEN_BYTES: usize = 32;
 const MAX_REQUEST_BYTES: usize = 256;
@@ -108,7 +108,7 @@ impl ControlCredentials {
                 })
             }
             _ => Err(AppError::Config(
-                "The control file is malformed; delete it if no Hornero daemon is running".into(),
+                "The control file is malformed; delete it if no Furnarius daemon is running".into(),
             )),
         }
     }
@@ -275,7 +275,7 @@ async fn exchange(
         Ok::<String, std::io::Error>(reply)
     })
     .await
-    .map_err(|_| AppError::Config("The Hornero daemon did not answer in time".into()))?;
+    .map_err(|_| AppError::Config("The Furnarius daemon did not answer in time".into()))?;
 
     let reply = match answered {
         Ok(reply) => reply,
@@ -290,7 +290,7 @@ async fn exchange(
     match reply.trim_end().strip_prefix("ok ").map(str::parse::<u32>) {
         Some(Ok(pid)) => Ok(Some(pid)),
         _ => Err(AppError::Config(
-            "The Hornero daemon rejected the request (the control file does not belong to it)"
+            "The Furnarius daemon rejected the request (the control file does not belong to it)"
                 .into(),
         )),
     }

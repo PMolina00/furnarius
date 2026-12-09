@@ -332,6 +332,7 @@ mod tests {
     fn shipped_template_images_parse() {
         for image in [
             "itzg/minecraft-server:java25",
+            "itzg/minecraft-server:java25@sha256:b660e538bf8b25ea4a2608d667fab21e11c381cba66c85477bb466191b90f620",
             "ghcr.io/lloesche/valheim-server:latest",
         ] {
             parsed(image);

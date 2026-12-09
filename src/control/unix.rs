@@ -92,7 +92,10 @@ mod tests {
     async fn bind_creates_the_missing_data_directory_owner_only() {
         let root = crate::server::test_support::TestDir::new();
         let data_dir = root.path().join("fresh-install").join("data");
-        let endpoint = data_dir.join("hornero.sock").to_string_lossy().into_owned();
+        let endpoint = data_dir
+            .join("furnarius.sock")
+            .to_string_lossy()
+            .into_owned();
 
         let _listener = Listener::bind(&endpoint).await.unwrap();
 
