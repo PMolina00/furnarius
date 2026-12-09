@@ -44,22 +44,22 @@ function draft(overrides: Partial<DeployDraft> = {}): DeployDraft {
 }
 
 describe('serverNameError', () => {
-  it('T1: rejects a blank name', () => {
+  it('rejects a blank name', () => {
     expect(serverNameError('   ')).toBe('Ponle un nombre a la instancia.');
   });
 
-  it('T2: counts code points, so 64 emoji pass and 65 do not', () => {
+  it('counts code points, so 64 emoji pass and 65 do not', () => {
     expect(serverNameError('😀'.repeat(64))).toBeUndefined();
     expect(serverNameError('😀'.repeat(65))).toBe('Máximo 64 caracteres.');
   });
 
-  it('T3: rejects control characters', () => {
+  it('rejects control characters', () => {
     expect(serverNameError('mi\u0007servidor')).toBe('El nombre no puede contener caracteres de control.');
   });
 });
 
 describe('portError', () => {
-  it('T4: accepts only integers from 1 to 65535', () => {
+  it('accepts only integers from 1 to 65535', () => {
     for (const port of [0, 65536, 1.5]) expect(portError(port)).toBeDefined();
     expect(portError(1)).toBeUndefined();
     expect(portError(65535)).toBeUndefined();
@@ -67,19 +67,19 @@ describe('portError', () => {
 });
 
 describe('stepErrors', () => {
-  it('T5: the game step ignores port and memory problems', () => {
+  it('the game step ignores port and memory problems', () => {
     const errors = stepErrors('game', draft({ name: '', port: 0, memoryMb: 1 }), undefined);
     expect(Object.keys(errors).sort()).toEqual(['name', 'template']);
   });
 
-  it('T6: the resources step reports memory under the template minimum and not the name', () => {
+  it('the resources step reports memory under the template minimum and not the name', () => {
     const errors = stepErrors('resources', draft({ name: '', memoryMb: 512 }), template());
     expect(errors.memory).toBe('La plantilla exige al menos 2048 MB.');
     expect(errors.name).toBeUndefined();
     expect(errors.port).toBeUndefined();
   });
 
-  it('T7: the review is the union and the first invalid step is game before resources', () => {
+  it('the review is the union and the first invalid step is game before resources', () => {
     const bad = draft({ name: '', port: 0 });
     expect(Object.keys(stepErrors('review', bad, template())).sort()).toEqual(['name', 'port']);
     expect(firstInvalidStep(bad, template())).toBe('game');
@@ -89,12 +89,12 @@ describe('stepErrors', () => {
 });
 
 describe('step navigation', () => {
-  it('T8: focuses the first error field in form order', () => {
+  it('focuses the first error field in form order', () => {
     expect(firstErrorField({ memory: 'm', name: 'n' })).toBe('name');
     expect(firstErrorField({})).toBeNull();
   });
 
-  it('T9: has no step past the ends and only jumps backwards', () => {
+  it('has no step past the ends and only jumps backwards', () => {
     expect(previousStep('game')).toBeNull();
     expect(nextStep('review')).toBeNull();
     expect(nextStep('game')).toBe('resources');
@@ -107,19 +107,19 @@ describe('applyTemplate', () => {
   const previous = template();
   const next = template({ id: 'minecraft', name: 'Minecraft', port: 25565, defaultMemoryMb: 2048, minMemoryMb: 1024 });
 
-  it('T10: replaces the default name along with the resources', () => {
+  it('replaces the default name along with the resources', () => {
     const result = applyTemplate(draftForTemplate(previous), previous, next);
     expect(result).toEqual({ ...draftForTemplate(next), name: defaultName(next) });
   });
 
-  it('T11: keeps a typed name but resets the resources', () => {
+  it('keeps a typed name but resets the resources', () => {
     const result = applyTemplate(draft({ name: 'Mi mundo', port: 9999, memoryMb: 8192 }), previous, next);
     expect(result).toEqual({ ...draftForTemplate(next), name: 'Mi mundo' });
   });
 });
 
 describe('buildCreatePayload', () => {
-  it('T12: trims the name, maps every field and sends no environment', () => {
+  it('trims the name, maps every field and sends no environment', () => {
     const payload = buildCreatePayload(draft({ name: '  Mi mundo  ', port: 2457, memoryMb: 3072, cpuShares: 2048 }));
     expect(payload).toEqual({ name: 'Mi mundo', template_id: 'valheim', port: 2457, memory_mb: 3072, cpu_shares: 2048 });
     expect('environment' in payload).toBe(false);
@@ -127,23 +127,23 @@ describe('buildCreatePayload', () => {
 });
 
 describe('deployFailure', () => {
-  it('T13: a port conflict goes back to the resources step on the port field', () => {
+  it('a port conflict goes back to the resources step on the port field', () => {
     const failure = deployFailure(new ApiError('taken', 409), 2456);
     expect(failure).toMatchObject({ step: 'resources', field: 'port' });
     expect(failure.message).toContain('2456');
   });
 
-  it('T14: a missing template goes back to the game step on the template field', () => {
+  it('a missing template goes back to the game step on the template field', () => {
     expect(deployFailure(new ApiError('gone', 404), 1)).toMatchObject({ step: 'game', field: 'template' });
   });
 
-  it('T15: a rejected payload stays on the review with the server detail', () => {
+  it('a rejected payload stays on the review with the server detail', () => {
     const failure = deployFailure(new ApiError('puerto fuera de rango', 400), 1);
     expect(failure.step).toBe('review');
     expect(failure.message).toContain('puerto fuera de rango');
   });
 
-  it('T16: maps permission and Docker failures', () => {
+  it('maps permission and Docker failures', () => {
     expect(deployFailure(new ApiError('x', 403), 1)).toMatchObject({ step: 'review', message: 'Tu rol no permite crear servidores.' });
     for (const status of [502, 504]) {
       const failure = deployFailure(new ApiError('sin socket', status), 1);
@@ -152,7 +152,7 @@ describe('deployFailure', () => {
     }
   });
 
-  it('T17: a non-API error becomes a generic message on the review', () => {
+  it('a non-API error becomes a generic message on the review', () => {
     const failure = deployFailure(new TypeError('Failed to fetch'), 1);
     expect(failure).toEqual({ step: 'review', message: 'No se pudo crear el servidor: Failed to fetch' });
   });
@@ -189,7 +189,7 @@ function templateWithEnvironment(environment: Record<string, EnvVariable>): Game
 }
 
 describe('templates without ports', () => {
-  it('T16: yield port 0 and a template error instead of a guessed port', () => {
+  it('yield port 0 and a template error instead of a guessed port', () => {
     const portless = { ...template(), ports: [] } as GameTemplate;
     const created = draftForTemplate(portless);
     expect(created.port).toBe(0);
@@ -199,7 +199,7 @@ describe('templates without ports', () => {
 });
 
 describe('userSuppliedVariables', () => {
-  it('T17: keeps only required variables without a default, sorted by name', () => {
+  it('keeps only required variables without a default, sorted by name', () => {
     const t = templateWithEnvironment({
       ZETA: variable(),
       ALPHA: variable({ min_length: 5, secret: true }),
@@ -211,7 +211,7 @@ describe('userSuppliedVariables', () => {
 });
 
 describe('envValueError', () => {
-  it('T18: rejects blank values, counts code points for the minimum and accepts enough characters', () => {
+  it('rejects blank values, counts code points for the minimum and accepts enough characters', () => {
     const password = variable({ min_length: 5 });
     expect(envValueError('   ', password)).toBe('Este campo es obligatorio.');
     expect(envValueError('abcd', password)).toBe('Mínimo 5 caracteres.');
@@ -223,7 +223,7 @@ describe('envValueError', () => {
 describe('environment in the wizard', () => {
   const t = templateWithEnvironment({ SERVER_PASS: variable({ min_length: 5, secret: true }) });
 
-  it('T19: the game step blocks a missing variable and the payload carries it only when present', () => {
+  it('the game step blocks a missing variable and the payload carries it only when present', () => {
     const missing = stepErrors('game', draft(), t);
     expect(missing['env:SERVER_PASS']).toBe('Este campo es obligatorio.');
     expect(firstErrorField(missing)).toBe('env:SERVER_PASS');
@@ -238,7 +238,7 @@ describe('environment in the wizard', () => {
     expect('environment' in buildCreatePayload(draft())).toBe(false);
   });
 
-  it('T20: switching template resets the typed variables', () => {
+  it('switching template resets the typed variables', () => {
     const previous = template();
     const next = template({ id: 'minecraft', name: 'Minecraft' });
     const result = applyTemplate(draft({ environment: { SERVER_PASS: 'abcde' } }), previous, next);
@@ -249,14 +249,14 @@ describe('environment in the wizard', () => {
 describe('third-party agreements (Minecraft EULA)', () => {
   const eula = variable({ agreement_url: 'https://www.minecraft.net/en-us/eula' });
 
-  it('T21: an agreement is shown to the user even when a template gives it a default', () => {
+  it('an agreement is shown to the user even when a template gives it a default', () => {
     const t = templateWithEnvironment({ EULA: variable({ ...eula, default: 'TRUE' }), OTHER: variable({ default: 'x' }) });
     expect(userSuppliedVariables(t).map(([key]) => key)).toEqual(['EULA']);
     expect(isAgreement(eula)).toBe(true);
     expect(isAgreement(variable())).toBe(false);
   });
 
-  it('T22: the deploy is blocked until the user accepts explicitly, and the payload carries the acceptance', () => {
+  it('the deploy is blocked until the user accepts explicitly, and the payload carries the acceptance', () => {
     const t = templateWithEnvironment({ EULA: eula });
     const notAccepted = stepErrors('game', draft(), t);
     expect(notAccepted['env:EULA']).toBe('Tienes que leer y aceptar el acuerdo para desplegar este juego.');
@@ -270,7 +270,7 @@ describe('third-party agreements (Minecraft EULA)', () => {
     expect(buildCreatePayload(accepted).environment).toEqual({ EULA: 'TRUE' });
   });
 
-  it('T23: a new draft never starts with the agreement accepted', () => {
+  it('a new draft never starts with the agreement accepted', () => {
     const t = templateWithEnvironment({ EULA: variable({ ...eula, default: 'TRUE' }) });
     expect(draftForTemplate(t).environment).toEqual({});
   });

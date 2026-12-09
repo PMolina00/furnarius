@@ -78,13 +78,13 @@ describe('matchesStatusFilter', () => {
 });
 
 describe('exitCodeLabel', () => {
-  it('T8 shows running, unknown and clean exits', () => {
+  it('shows running, unknown and clean exits', () => {
     expect(exitCodeLabel({ running: true, exit_code: null })).toBe('En ejecución');
     expect(exitCodeLabel({ running: false, exit_code: null })).toBe('—');
     expect(exitCodeLabel({ running: false, exit_code: 0 })).toBe('0 · salida normal');
   });
 
-  it('T9 tells a stop signal from an error', () => {
+  it('tells a stop signal from an error', () => {
     expect(exitCodeLabel({ running: false, exit_code: 137 })).toBe('137 · detenido por señal');
     expect(exitCodeLabel({ running: false, exit_code: 1 })).toBe('1 · error');
   });

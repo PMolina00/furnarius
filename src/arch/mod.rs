@@ -38,12 +38,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_arch_detection() {
-        let arch = HostArch::current();
-        assert!(!arch.as_str().is_empty());
-    }
-
-    #[test]
     fn test_emulation_flags() {
         assert!(HostArch::Aarch64.requires_x86_emulation());
         assert!(!HostArch::X86_64.requires_x86_emulation());

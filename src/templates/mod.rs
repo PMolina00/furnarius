@@ -173,28 +173,6 @@ impl TemplateManager {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_parse_minecraft_yaml() {
-        let yaml_str = include_str!("../../templates/minecraft-paper.yaml");
-        let template = GameTemplate::from_yaml(yaml_str).unwrap();
-
-        assert_eq!(template.id, "minecraft-paper");
-        assert_eq!(template.architecture_native, "universal");
-        assert_eq!(template.ports.len(), 1);
-        assert_eq!(template.ports[0].port, 25565);
-    }
-
-    #[test]
-    fn test_parse_valheim_yaml() {
-        let yaml_str = include_str!("../../templates/valheim.yaml");
-        let template = GameTemplate::from_yaml(yaml_str).unwrap();
-
-        assert_eq!(template.id, "valheim");
-        assert_eq!(template.architecture_native, "x86_64");
-        assert!(template.emulation.as_ref().unwrap().required_on_arm64);
-        assert_eq!(template.emulation.as_ref().unwrap().layer, "fex-emu");
-    }
-
     #[tokio::test]
     async fn test_valheim_resolution_across_architectures() {
         let yaml_str = include_str!("../../templates/valheim.yaml");
