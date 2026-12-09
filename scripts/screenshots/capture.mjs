@@ -123,6 +123,9 @@ try {
   await page.getByText('Survival Island').first().waitFor();
   await page.getByRole('button', { name: /New server/ }).first().click();
   await page.getByRole('dialog').waitFor();
+  // The Minecraft template shows the explicit EULA acceptance step.
+  await page.selectOption('#deploy-template', 'minecraft-paper');
+  await page.getByText('EULA').first().waitFor();
   await page.screenshot({ path: `${outDir}/deploy-wizard.png` });
 } finally {
   await browser.close();

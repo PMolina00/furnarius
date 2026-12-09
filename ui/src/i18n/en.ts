@@ -94,7 +94,7 @@ export const en = {
     nameMissing: 'Give the instance a name.',
     nameControlChars: 'The name cannot contain control characters.',
     portRange: (max: number) => `Use a port between 1 and ${max}.`,
-    defaultName: (template: string) => `My ${template} Server`,
+    defaultName: (template: string) => `My ${template}`,
     agreementRequired: 'You have to read and accept the agreement to deploy this game.',
     chooseTemplate: 'Choose a template.',
     noPorts: 'This template declares no ports.',

@@ -95,7 +95,7 @@ function ArchitectureNotice({ resolved }: { resolved: ResolvedTemplateView }) {
   return resolved.is_emulated ? (
     <div className="flex gap-2.5 rounded-card border border-warn/35 bg-warn/5 p-3 text-xs leading-relaxed text-fg-2">
       <Icon name="alert" className="mt-0.5 h-4 w-4 text-warn" />
-      <div>
+      <div className="min-w-0">
         <p className="font-semibold text-warn">
           {m.emulatedOn(emulationLabel(resolved.emulation_layer), hostArch)}
           {resolved.tso_weakened && m.tsoRelaxed}
