@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api';
 import { showToast } from '../feedback';
 import { errorMessage } from '../format';
+import { msg } from '../i18n';
 import { changedResources, lowersMemoryWhileRunning, memoryError } from '../resources';
 import { refreshServers, templates } from '../state';
 import type { GameServer } from '../types';
@@ -42,9 +43,9 @@ export function useResourcesEditor(server: GameServer | null, onSaved?: () => vo
       await api.updateServerResources(server.uuid, changes);
       await refreshServers();
       onSaved?.();
-      showToast('success', 'Recursos actualizados');
+      showToast('success', msg().resources.updated);
     } catch (failure) {
-      showToast('error', 'No se pudieron actualizar los recursos', errorMessage(failure, 'Error al aplicar los límites'));
+      showToast('error', msg().resources.updateFailed, errorMessage(failure, msg().resources.applyFailed));
     } finally {
       setSaving(false);
     }
@@ -70,7 +71,7 @@ export function ResourcesEditorBody({ editor, idPrefix }: { editor: ResourcesEdi
       {editor.server && lowersMemoryWhileRunning(editor.server, editor.memoryMb) && (
         <div className="flex gap-2.5 rounded-card border border-warn/35 bg-warn/5 p-3 text-xs leading-relaxed text-fg-2">
           <Icon name="alert" className="mt-0.5 h-4 w-4 text-warn" />
-          <p>Reducir la memoria con el servidor en marcha puede detener el juego si ya usa más.</p>
+          <p>{msg().resources.lowerWarning}</p>
         </div>
       )}
     </>

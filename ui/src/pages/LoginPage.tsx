@@ -3,7 +3,9 @@ import { api } from '../api';
 import { Button } from '../components/Button';
 import { Field, INPUT_CLASSES } from '../components/Field';
 import { Icon } from '../components/Icon';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { errorMessage } from '../format';
+import { msg } from '../i18n';
 import { loginSuccess } from '../state';
 
 export function LoginPage() {
@@ -11,6 +13,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const m = msg().login;
 
   const handleSubmit = async (event: Event) => {
     event.preventDefault();
@@ -20,7 +23,7 @@ export function LoginPage() {
       const response = await api.login({ username, password });
       await loginSuccess(response.token, response.user);
     } catch (loginError) {
-      setError(errorMessage(loginError, 'Error de autenticación'));
+      setError(errorMessage(loginError, msg().login.authError));
       setSubmitting(false);
     }
   };
@@ -34,7 +37,7 @@ export function LoginPage() {
           </span>
           <div className="leading-tight">
             <h1 className="text-base font-bold text-fg">Furnarius</h1>
-            <p className="text-xs text-muted">Inicia sesión en el panel</p>
+            <p className="text-xs text-muted">{m.subtitle}</p>
           </div>
         </div>
 
@@ -45,7 +48,7 @@ export function LoginPage() {
           </p>
         )}
 
-        <Field htmlFor="login-user" label="Usuario">
+        <Field htmlFor="login-user" label={m.username}>
           <input
             id="login-user"
             required
@@ -55,7 +58,7 @@ export function LoginPage() {
             className={INPUT_CLASSES}
           />
         </Field>
-        <Field htmlFor="login-password" label="Contraseña">
+        <Field htmlFor="login-password" label={m.password}>
           <input
             id="login-password"
             type="password"
@@ -69,16 +72,18 @@ export function LoginPage() {
         </Field>
 
         <Button variant="primary" size="lg" type="submit" busy={submitting} className="w-full">
-          {submitting ? 'Validando…' : 'Ingresar'}
+          {submitting ? m.submitting : m.submit}
         </Button>
 
         <p className="flex gap-2 border-t border-line-soft pt-3 text-[11.5px] leading-relaxed text-muted">
           <Icon name="key" className="mt-0.5 h-3.5 w-3.5" />
           <span>
-            Primer acceso: <span className="font-mono text-fg-2">data/initial_credentials.txt</span>. Para regenerarla:{' '}
+            {m.firstAccess} <span className="font-mono text-fg-2">data/initial_credentials.txt</span>. {m.regenerate}{' '}
             <span className="font-mono text-fg-2">furnarius reset-password</span>
           </span>
         </p>
+
+        <LanguageSwitcher className="justify-end" />
       </form>
     </main>
   );

@@ -3,9 +3,11 @@ import { api } from '../api';
 import { Tag } from '../components/Badges';
 import { Button } from '../components/Button';
 import { Field, inputClasses } from '../components/Field';
+import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { PageHeader } from '../components/PageHeader';
 import { showToast } from '../feedback';
 import { errorMessage, roleLabel } from '../format';
+import { msg } from '../i18n';
 import { currentUser, logout } from '../state';
 import { MIN_PASSWORD_LENGTH, passwordError } from '../validation';
 
@@ -21,13 +23,14 @@ function ChangePasswordForm({ userId }: { userId: number }) {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [errors, setErrors] = useState<PasswordErrors>({});
   const [submitting, setSubmitting] = useState(false);
+  const m = msg().account;
 
   const handleSubmit = async (event: Event) => {
     event.preventDefault();
     const nextErrors: PasswordErrors = {
-      current: !currentPassword ? 'Ingresa tu contraseña actual.' : undefined,
+      current: !currentPassword ? msg().account.currentMissing : undefined,
       next: passwordError(newPassword) ?? undefined,
-      confirm: newPassword !== confirmPassword ? 'Las contraseñas no coinciden.' : undefined,
+      confirm: newPassword !== confirmPassword ? msg().account.mismatch : undefined,
     };
     setErrors(nextErrors);
     if (nextErrors.current || nextErrors.next || nextErrors.confirm) return;
@@ -38,12 +41,12 @@ function ChangePasswordForm({ userId }: { userId: number }) {
         current_password: currentPassword,
         new_password: newPassword,
       });
-      showToast('success', 'Contraseña actualizada');
+      showToast('success', msg().account.passwordUpdated);
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
     } catch (error) {
-      showToast('error', 'No se pudo cambiar la contraseña', errorMessage(error, 'Inténtalo de nuevo.'));
+      showToast('error', msg().account.passwordFailed, errorMessage(error, msg().account.tryAgain));
     } finally {
       setSubmitting(false);
     }
@@ -51,8 +54,8 @@ function ChangePasswordForm({ userId }: { userId: number }) {
 
   return (
     <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4 rounded-card border border-line-soft bg-surface p-4">
-      <h2 className="text-sm font-bold text-fg">Cambiar contraseña</h2>
-      <Field htmlFor="current-password" label="Contraseña actual" error={errors.current}>
+      <h2 className="text-sm font-bold text-fg">{m.changePassword}</h2>
+      <Field htmlFor="current-password" label={m.currentPassword} error={errors.current}>
         <input
           id="current-password"
           type="password"
@@ -62,7 +65,7 @@ function ChangePasswordForm({ userId }: { userId: number }) {
           className={inputClasses(Boolean(errors.current))}
         />
       </Field>
-      <Field htmlFor="new-password" label="Nueva contraseña" error={errors.next} hint={`Mínimo ${MIN_PASSWORD_LENGTH} caracteres.`}>
+      <Field htmlFor="new-password" label={m.newPassword} error={errors.next} hint={msg().common.minChars(MIN_PASSWORD_LENGTH)}>
         <input
           id="new-password"
           type="password"
@@ -72,7 +75,7 @@ function ChangePasswordForm({ userId }: { userId: number }) {
           className={inputClasses(Boolean(errors.next))}
         />
       </Field>
-      <Field htmlFor="confirm-password" label="Confirmar nueva contraseña" error={errors.confirm}>
+      <Field htmlFor="confirm-password" label={m.confirmPassword} error={errors.confirm}>
         <input
           id="confirm-password"
           type="password"
@@ -83,7 +86,7 @@ function ChangePasswordForm({ userId }: { userId: number }) {
         />
       </Field>
       <Button variant="primary" type="submit" busy={submitting} className="self-start">
-        Guardar contraseña
+        {m.savePassword}
       </Button>
     </form>
   );
@@ -95,7 +98,7 @@ export function AccountPage() {
 
   return (
     <>
-      <PageHeader title="Mi cuenta" subtitle="Sesión y contraseña" />
+      <PageHeader title={msg().account.title} subtitle={msg().account.subtitle} />
       <div className="grid max-w-3xl items-start gap-4 p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] md:px-6 md:py-5">
         <section className="flex flex-col gap-3 rounded-card border border-line-soft bg-surface p-4">
           <div className="flex items-center gap-3">
@@ -110,8 +113,9 @@ export function AccountPage() {
             </div>
           </div>
           <Button variant="danger" icon="logout" className="self-start" onClick={logout}>
-            Cerrar sesión
+            {msg().account.logout}
           </Button>
+          <LanguageSwitcher className="border-t border-line-soft pt-3" />
         </section>
         {/* Admins can reset passwords without the current one (backend rule in change_password_handler). */}
         <ChangePasswordForm userId={user.id} />

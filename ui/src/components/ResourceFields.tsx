@@ -1,4 +1,5 @@
 import { formatMemory } from '../format';
+import { msg } from '../i18n';
 import { cpuOptions } from '../resources';
 import type { GameTemplate } from '../types';
 import { Field, inputClasses } from './Field';
@@ -31,9 +32,9 @@ export function ResourceFields({
     <>
       <Field
         htmlFor={memoryId}
-        label="Límite duro de RAM (MB)"
+        label={msg().resources.memoryLabel}
         error={error}
-        hint={template && `Mínimo de la plantilla: ${template.resources.min_memory_mb} MB · ${formatMemory(memoryMb)} asignados`}
+        hint={template && msg().resources.memoryHint(template.resources.min_memory_mb, formatMemory(memoryMb))}
       >
         <input
           id={memoryId}
@@ -48,9 +49,9 @@ export function ResourceFields({
       </Field>
 
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-semibold text-fg-2">Prioridad de CPU (CPU shares)</span>
+        <span className="text-xs font-semibold text-fg-2">{msg().resources.cpuLabel}</span>
         <Segmented
-          ariaLabel="Prioridad de CPU"
+          ariaLabel={msg().resources.cpuAria}
           options={cpuOptions(template, cpuShares)}
           value={cpuShares}
           onChange={onCpuChange}

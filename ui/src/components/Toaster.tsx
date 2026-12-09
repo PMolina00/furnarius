@@ -1,4 +1,5 @@
 import { dismissToast, toasts, type ToastKind } from '../feedback';
+import { msg } from '../i18n';
 import { IconButton } from './Button';
 import { Icon, type IconName } from './Icon';
 
@@ -29,7 +30,7 @@ export function Toaster() {
               <p className="text-[13px] font-semibold text-fg">{toast.title}</p>
               {toast.detail && <p className="mt-0.5 break-words text-xs text-muted">{toast.detail}</p>}
             </div>
-            <IconButton icon="x" label="Descartar" onClick={() => dismissToast(toast.id)} />
+            <IconButton icon="x" label={msg().dialogs.dismiss} onClick={() => dismissToast(toast.id)} />
           </div>
         );
       })}

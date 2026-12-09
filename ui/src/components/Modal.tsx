@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect } from 'preact/hooks';
+import { msg } from '../i18n';
 import { IconButton } from './Button';
 
 type ModalWidth = 'sm' | 'md' | 'lg' | 'xl';
@@ -46,7 +47,7 @@ export function Modal({ title, description, headerExtra, footer, width = 'md', b
             {description && <p className="mt-0.5 truncate text-xs text-muted">{description}</p>}
           </div>
           {headerExtra}
-          <IconButton icon="x" label="Cerrar" onClick={onClose} />
+          <IconButton icon="x" label={msg().dialogs.close} onClick={onClose} />
         </div>
         <div className={bare ? 'flex min-h-0 flex-1 flex-col' : 'flex-1 overflow-y-auto px-5 py-4'}>{children}</div>
         {footer && <div className="flex justify-end gap-2 border-t border-line-soft px-5 py-3">{footer}</div>}

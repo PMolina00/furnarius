@@ -1,22 +1,26 @@
+import { locale, msg } from './i18n';
 import type { GameServer } from './types';
 
 export const CPU_PRIORITY_PRESETS = [512, 1024, 2048] as const;
 
-const CPU_PRIORITY_LABELS: Record<number, string> = {
-  512: 'Baja',
-  1024: 'Normal',
-  2048: 'Alta',
-};
-
 export function cpuPriorityLabel(shares: number): string {
-  return CPU_PRIORITY_LABELS[shares] ?? 'Personalizada';
+  const m = msg().format;
+  switch (shares) {
+    case 512:
+      return m.cpuLow;
+    case 1024:
+      return m.cpuNormal;
+    case 2048:
+      return m.cpuHigh;
+    default:
+      return m.cpuCustom;
+  }
 }
 
 export function formatMemory(megabytes: number): string {
   if (megabytes < 1024) return `${megabytes} MB`;
-  const gigabytes = megabytes / 1024;
-  const value = Number.isInteger(gigabytes) ? String(gigabytes) : gigabytes.toFixed(1).replace('.', ',');
-  return `${value} GB`;
+  const gigabytes = new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1, useGrouping: false });
+  return `${gigabytes.format(megabytes / 1024)} GB`;
 }
 
 const ARCH_LABELS: Record<string, string> = {
@@ -35,13 +39,11 @@ export function isArmArch(arch: string | undefined): boolean {
   return archLabel(arch) === 'ARM64';
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Administrador',
-  editor: 'Editor',
-};
-
 export function roleLabel(role: string): string {
-  return ROLE_LABELS[role] ?? role;
+  const m = msg().format;
+  if (role === 'admin') return m.roleAdmin;
+  if (role === 'editor') return m.roleEditor;
+  return role;
 }
 
 export function monogram(name: string): string {
@@ -51,15 +53,10 @@ export function monogram(name: string): string {
   return letters.toUpperCase();
 }
 
-const DATE_FORMATTER = new Intl.DateTimeFormat('es', {
-  day: '2-digit',
-  month: 'short',
-  year: 'numeric',
-});
-
 export function formatDate(isoDate: string): string {
   const date = new Date(isoDate);
-  return Number.isNaN(date.getTime()) ? '—' : DATE_FORMATTER.format(date);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat(locale.value, { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
 }
 
 export function errorMessage(error: unknown, fallback: string): string {
@@ -89,8 +86,5 @@ export function serverHostPorts(
 /** Hint for the deploy form: how many extra template ports follow the chosen host port. */
 export function additionalPortsHint(templatePortCount: number): string | undefined {
   if (templatePortCount <= 1) return undefined;
-  const extra = templatePortCount - 1;
-  return extra === 1
-    ? '+1 puerto adicional con el mismo desplazamiento'
-    : `+${extra} puertos adicionales con el mismo desplazamiento`;
+  return msg().format.extraPorts(templatePortCount - 1);
 }

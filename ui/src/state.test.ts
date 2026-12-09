@@ -21,6 +21,8 @@ async function loadLoggedInState() {
     'fetch',
     vi.fn(async () => new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 })),
   );
+  // Fresh modules start in the browser language; the expected strings below are the Spanish ones.
+  (await import('./i18n')).locale.value = 'es';
   const state = await import('./state');
   const feedback = await import('./feedback');
   const user: UserInfo = { id: 1, username: 'admin', role: 'admin' };

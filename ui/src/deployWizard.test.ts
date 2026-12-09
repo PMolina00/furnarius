@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiError } from './api';
 import {
   AGREEMENT_ACCEPTED,
@@ -22,6 +22,12 @@ import {
   type DeployDraft,
 } from './deployWizard';
 import type { EnvVariable, GameTemplate } from './types';
+import { locale } from './i18n';
+
+// The expected strings below are the Spanish ones; the English locale is covered in i18n.test.ts.
+beforeEach(() => {
+  locale.value = 'es';
+});
 
 function template(overrides: { id?: string; name?: string; port?: number; minMemoryMb?: number; defaultMemoryMb?: number } = {}): GameTemplate {
   return {

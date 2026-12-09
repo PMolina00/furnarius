@@ -40,7 +40,7 @@ export function matchRoute(pathname: string): Route {
   return name ? { name } : { name: 'not-found' };
 }
 
-/** Sidebar section a route belongs to: a server's detail page keeps "Servidores" active. */
+/** Sidebar section a route belongs to: a server's detail page keeps "Servers" active. */
 export function navSection(route: Route): RouteName | 'not-found' {
   return route.name === 'server-detail' ? 'servers' : route.name;
 }

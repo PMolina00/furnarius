@@ -13,6 +13,7 @@ import {
   shouldAutoReconnect,
 } from './consoleLog';
 import { errorMessage } from './format';
+import { msg } from './i18n';
 import { authToken } from './state';
 
 const MAX_LOG_LINES = 800;
@@ -51,16 +52,14 @@ export function useConsoleSession(uuid: string | null, name: string, onEnded?: (
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
     let watchdogTimer: ReturnType<typeof setTimeout> | undefined;
 
-    setLogs([`[Sistema] Conectando a la consola en vivo de '${nameRef.current}'...`]);
+    setLogs([msg().console.connecting(nameRef.current)]);
     stickToBottomRef.current = true;
 
     const scheduleReconnect = () => {
       setConnection('disconnected');
       const delay = reconnectDelayMs(reconnectAttempt, Math.random() * MAX_JITTER_MS);
       reconnectAttempt += 1;
-      appendLines([
-        `[Sistema] WebSocket desconectado. Reintentando en ${(delay / 1000).toFixed(1)}s (Intento ${reconnectAttempt})...`,
-      ]);
+      appendLines([msg().console.retrying((delay / 1000).toFixed(1), reconnectAttempt)]);
       reconnectTimer = setTimeout(() => void connect(), delay);
     };
 
@@ -80,7 +79,7 @@ export function useConsoleSession(uuid: string | null, name: string, onEnded?: (
           scheduleReconnect();
         } else {
           setConnection('disconnected');
-          appendLines([`[Sistema] No se pudo abrir la consola: ${errorMessage(error, 'error desconocido')}`]);
+          appendLines([msg().console.openFailed(errorMessage(error, msg().common.unknownError))]);
         }
         return;
       }
@@ -101,7 +100,7 @@ export function useConsoleSession(uuid: string | null, name: string, onEnded?: (
         armWatchdog();
         reconnectAttempt = 0;
         setConnection('connected');
-        appendLines(['[Sistema] Conexión WebSocket establecida. Transmisión binaria activa.']);
+        appendLines([msg().console.connected]);
       };
 
       socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {

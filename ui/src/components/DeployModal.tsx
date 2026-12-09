@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api } from '../api';
 import {
-  DEPLOY_STEP_LABELS,
   DEPLOY_STEPS,
   applyTemplate,
   buildCreatePayload,
   deployFieldId,
   envField,
   deployFailure,
+  deployStepLabel,
   initialDraft,
   firstErrorField,
   firstInvalidStep,
@@ -21,6 +21,7 @@ import {
   type DeployStep,
 } from '../deployWizard';
 import { showToast } from '../feedback';
+import { msg } from '../i18n';
 import { closeDeployModal, deployRequest, refreshServers, refreshTemplates, templates } from '../state';
 import type { ResolvedTemplateView } from '../types';
 import { Button } from './Button';
@@ -127,7 +128,7 @@ export function DeployModal() {
       const created = await api.createServer(buildCreatePayload(draft));
       await refreshServers();
       closeDeployModal();
-      showToast('success', 'Servidor creado', `${created.name} queda detenido hasta que lo inicies.`);
+      showToast('success', msg().wizard.created, msg().wizard.createdDetail(created.name));
     } catch (error) {
       const result = deployFailure(error, draft.port);
       if (result.step === 'game') void refreshTemplates();
@@ -169,21 +170,22 @@ export function DeployModal() {
   const previous = previousStep(step);
   const isReview = step === 'review';
   const bannerMessage = isReview && failure && failure.field === undefined ? failure.message : undefined;
+  const m = msg().wizard;
 
   return (
     <Modal
-      title="Nuevo servidor"
-      description={`Paso ${DEPLOY_STEPS.indexOf(step) + 1} de ${DEPLOY_STEPS.length} · ${DEPLOY_STEP_LABELS[step]}`}
+      title={m.title}
+      description={m.stepOf(DEPLOY_STEPS.indexOf(step) + 1, DEPLOY_STEPS.length, deployStepLabel(step))}
       width="lg"
       onClose={closeDeployModal}
       footer={
         <>
           <Button variant="ghost" onClick={closeDeployModal}>
-            Cancelar
+            {msg().common.cancel}
           </Button>
           {previous && (
             <Button variant="secondary" disabled={submitting} onClick={() => jumpBack(previous)}>
-              Atrás
+              {m.back}
             </Button>
           )}
           <Button
@@ -194,7 +196,7 @@ export function DeployModal() {
             busy={submitting}
             disabled={!template}
           >
-            {isReview ? (submitting ? 'Creando contenedor…' : 'Crear servidor') : 'Siguiente'}
+            {isReview ? (submitting ? m.creating : m.create) : m.next}
           </Button>
         </>
       }

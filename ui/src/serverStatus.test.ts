@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { exitCodeLabel, exitedStatusView, matchesStatusFilter, resolveServerStatus } from './serverStatus';
+import { locale } from './i18n';
+
+// The expected strings below are the Spanish ones; the English locale is covered in i18n.test.ts.
+beforeEach(() => {
+  locale.value = 'es';
+});
 
 describe('resolveServerStatus', () => {
   it('reports running containers as online', () => {

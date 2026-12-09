@@ -4,16 +4,17 @@ import { EmptyState } from '../components/EmptyState';
 import { Monogram } from '../components/Monogram';
 import { PageHeader } from '../components/PageHeader';
 import { archLabel, cpuPriorityLabel, emulationLabel, formatMemory, isArmArch } from '../format';
+import { msg } from '../i18n';
 import { openDeployModal, systemInfo, templates } from '../state';
 import type { GameTemplate } from '../types';
 
 function executionOnHost(template: GameTemplate, hostArch: string | undefined): { label: string; emulated: boolean } {
   const emulation = template.emulation;
   if (isArmArch(hostArch) && emulation?.required_on_arm64) {
-    const tso = emulation.tso_enabled ? '' : ' · TSO relajado';
+    const tso = emulation.tso_enabled ? '' : msg().templates.tsoRelaxed;
     return { label: `${emulationLabel(emulation.layer)}${tso}`, emulated: true };
   }
-  return { label: `Nativo en ${archLabel(hostArch)}`, emulated: false };
+  return { label: msg().templates.nativeOn(archLabel(hostArch)), emulated: false };
 }
 
 function DetailRow({ label, value }: { label: string; value: string }) {
@@ -28,6 +29,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
 function TemplateCard({ template, hostArch }: { template: GameTemplate; hostArch: string | undefined }) {
   const execution = executionOnHost(template, hostArch);
   const ports = template.ports.map((port) => `${port.port}/${port.protocol}`).join(' · ');
+  const m = msg().templates;
 
   return (
     <article className="flex flex-col gap-3 rounded-card border border-line-soft bg-surface p-4">
@@ -43,11 +45,11 @@ function TemplateCard({ template, hostArch }: { template: GameTemplate; hostArch
       </header>
       <p className="line-clamp-2 text-[12.5px] leading-relaxed text-muted">{template.description}</p>
       <dl>
-        <DetailRow label="Imagen nativa" value={archLabel(template.architecture_native)} />
-        <DetailRow label="Puertos" value={ports || '—'} />
+        <DetailRow label={m.nativeImage} value={archLabel(template.architecture_native)} />
+        <DetailRow label={m.ports} value={ports || '—'} />
         <DetailRow
           label="RAM"
-          value={`${formatMemory(template.resources.default_memory_mb)} (mín. ${formatMemory(template.resources.min_memory_mb)})`}
+          value={m.memoryRange(formatMemory(template.resources.default_memory_mb), formatMemory(template.resources.min_memory_mb))}
         />
         <DetailRow
           label="CPU"
@@ -55,7 +57,7 @@ function TemplateCard({ template, hostArch }: { template: GameTemplate; hostArch
         />
       </dl>
       <Button variant="secondary" icon="plus" className="mt-auto" onClick={() => openDeployModal(template.id)}>
-        Desplegar
+        {m.deploy}
       </Button>
     </article>
   );
@@ -64,13 +66,14 @@ function TemplateCard({ template, hostArch }: { template: GameTemplate; hostArch
 export function TemplatesPage() {
   const list = templates.value;
   const hostArch = systemInfo.value?.host_arch;
+  const m = msg().templates;
 
   return (
     <>
-      <PageHeader title="Plantillas" subtitle={`${list.length} disponibles · cargadas desde templates/`} />
+      <PageHeader title={m.title} subtitle={m.subtitle(list.length)} />
       <div className="p-4 md:px-6 md:py-5">
         {list.length === 0 ? (
-          <EmptyState icon="templates" title="No hay plantillas" description="Agrega archivos YAML en la carpeta templates/ del daemon." />
+          <EmptyState icon="templates" title={m.emptyTitle} description={m.emptyDescription} />
         ) : (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {list.map((template) => (

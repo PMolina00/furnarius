@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { pendingConfirmation, settleConfirmation } from '../feedback';
+import { msg } from '../i18n';
 import { Button } from './Button';
 import { Field, INPUT_CLASSES } from './Field';
 import { Icon } from './Icon';
@@ -31,7 +32,7 @@ export function ConfirmDialog() {
       footer={
         <>
           <Button variant="ghost" onClick={cancel}>
-            Cancelar
+            {msg().common.cancel}
           </Button>
           <Button variant="danger-solid" disabled={!canConfirm} onClick={confirm}>
             {request.confirmLabel}
@@ -50,7 +51,8 @@ export function ConfirmDialog() {
               htmlFor="confirm-text"
               label={
                 <>
-                  Escribe <span className="font-mono text-fg">{request.typeToConfirm}</span> para confirmar
+                  {msg().dialogs.typeToConfirmBefore} <span className="font-mono text-fg">{request.typeToConfirm}</span>{' '}
+                  {msg().dialogs.typeToConfirmAfter}
                 </>
               }
             >

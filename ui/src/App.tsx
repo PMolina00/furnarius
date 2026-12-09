@@ -8,6 +8,7 @@ import { EmptyState } from './components/EmptyState';
 import { NavLink } from './components/NavLink';
 import { MobileNav, Sidebar } from './components/Sidebar';
 import { Toaster } from './components/Toaster';
+import { msg } from './i18n';
 import { AccountPage } from './pages/AccountPage';
 import { LoginPage } from './pages/LoginPage';
 import { ServerDetailPage } from './pages/ServerDetailPage';
@@ -19,10 +20,11 @@ import { currentPath, matchRoute, type Route, ROUTE_PATHS, startRouter } from '.
 import { currentUser, initApp, isBootstrapping } from './state';
 
 function NotFoundPage() {
+  const m = msg().app;
   return (
-    <EmptyState icon="alert" title="Esta página no existe" description="Revisa la dirección o vuelve a la lista de servidores.">
+    <EmptyState icon="alert" title={m.notFoundTitle} description={m.notFoundDescription}>
       <NavLink to={ROUTE_PATHS.servers} className="text-[13px] font-semibold text-accent hover:underline">
-        Ir a Servidores
+        {m.goToServers}
       </NavLink>
     </EmptyState>
   );

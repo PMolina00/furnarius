@@ -1,6 +1,7 @@
 import { api } from './api';
 import { requestConfirmationWithOption, showToast, type ConfirmationResult } from './feedback';
 import { errorMessage } from './format';
+import { msg } from './i18n';
 import type { ServerAction } from './serverStatus';
 import { pendingActions, refreshServers } from './state';
 import type { GameServer } from './types';
@@ -11,12 +12,19 @@ interface ActionSpec {
   failure: string;
 }
 
-const ACTIONS: Record<ServerAction, ActionSpec> = {
-  start: { run: api.startServer, success: 'Servidor iniciado', failure: 'No se pudo iniciar el servidor' },
-  stop: { run: api.stopServer, success: 'Servidor detenido', failure: 'No se pudo detener el servidor' },
-  restart: { run: api.restartServer, success: 'Servidor reiniciado', failure: 'No se pudo reiniciar el servidor' },
-  delete: { run: api.deleteServer, success: 'Servidor eliminado', failure: 'No se pudo eliminar el servidor' },
-};
+function actionSpec(action: ServerAction): ActionSpec {
+  const m = msg().actions;
+  switch (action) {
+    case 'start':
+      return { run: api.startServer, success: m.startSuccess, failure: m.startFailure };
+    case 'stop':
+      return { run: api.stopServer, success: m.stopSuccess, failure: m.stopFailure };
+    case 'restart':
+      return { run: api.restartServer, success: m.restartSuccess, failure: m.restartFailure };
+    case 'delete':
+      return { run: api.deleteServer, success: m.deleteSuccess, failure: m.deleteFailure };
+  }
+}
 
 function setPendingAction(uuid: string, action: ServerAction | null): void {
   const next = { ...pendingActions.value };
@@ -29,29 +37,25 @@ function setPendingAction(uuid: string, action: ServerAction | null): void {
 }
 
 function confirmDeletion(server: GameServer): Promise<ConfirmationResult> {
+  const m = msg().actions;
   return requestConfirmationWithOption({
-    title: `¿Eliminar ${server.name}?`,
-    message:
-      'Se detiene y se destruye su contenedor. Los datos del mundo se conservan salvo que marques la opción. Esta acción no se puede deshacer.',
-    confirmLabel: 'Eliminar servidor',
+    title: m.deleteTitle(server.name),
+    message: m.deleteMessage,
+    confirmLabel: m.deleteConfirm,
     typeToConfirm: server.name,
     option: {
-      label: 'Borrar también los datos del mundo',
-      warning: 'Los archivos del mundo se borrarán de forma permanente.',
+      label: m.deleteDataOption,
+      warning: m.deleteDataWarning,
     },
   });
 }
 
 /** Success toast of a deletion; tells the user when the requested data removal could not happen. */
 export function deletionToast(requested: boolean, dataDeleted: boolean): { title: string; detail?: string } {
-  if (requested && dataDeleted) return { title: 'Servidor y datos del mundo eliminados' };
-  if (requested) {
-    return {
-      title: ACTIONS.delete.success,
-      detail: 'No se encontraron datos del mundo que borrar: el contenedor ya no existía.',
-    };
-  }
-  return { title: ACTIONS.delete.success };
+  const m = msg().actions;
+  if (requested && dataDeleted) return { title: m.deletedWithData };
+  if (requested) return { title: m.deleteSuccess, detail: m.noDataToDelete };
+  return { title: m.deleteSuccess };
 }
 
 export async function runServerAction(server: GameServer, action: ServerAction): Promise<void> {
@@ -62,7 +66,7 @@ export async function runServerAction(server: GameServer, action: ServerAction):
     deleteData = decision.optionChecked;
   }
 
-  const spec = ACTIONS[action];
+  const spec = actionSpec(action);
   setPendingAction(server.uuid, action);
   try {
     const result = await spec.run(server.uuid, deleteData);

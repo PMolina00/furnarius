@@ -1,11 +1,12 @@
 import { CPU_PRIORITY_PRESETS, cpuPriorityLabel } from './format';
+import { msg } from './i18n';
 import type { SegmentedOption } from './components/Segmented';
 import type { GameServer, GameTemplate, UpdateResourcesPayload } from './types';
 
 /** Message when the memory limit is under the template's minimum; `undefined` when it is acceptable. */
 export function memoryError(memoryMb: number, template: GameTemplate | undefined): string | undefined {
   if (template && memoryMb < template.resources.min_memory_mb) {
-    return `La plantilla exige al menos ${template.resources.min_memory_mb} MB.`;
+    return msg().format.templateMinMemory(template.resources.min_memory_mb);
   }
   return undefined;
 }
