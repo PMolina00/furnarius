@@ -18,14 +18,24 @@ All notable changes to this project are documented here. The format follows
   (`agreement_url`) that the user must accept explicitly in the deploy wizard.
 - Changing your own password always requires the current one, administrators included.
 - The Minecraft image is pinned by digest; CI actions are pinned by commit SHA.
-- The README is now in English and shorter; configuration, HTTPS, templates and development guides moved to `docs/`.
-  The Spanish contributing and AI-policy sections are unchanged.
+- The README is now fully in English and shorter; configuration, HTTPS, templates and development guides moved to
+  `docs/`. Spanish translations live in `README.es.md`, `CONTRIBUTING.es.md` and `CODE_OF_CONDUCT.es.md`.
+- Issue and pull request templates, `CODE_OF_CONDUCT.md` and `CONTRIBUTING.md` are English only; the `AI usage declared`
+  check now looks for the `None`, `Assisted` and `Generated` options of the new template.
+- The first public release is numbered `0.2.0` (crate, UI package and installer examples).
+- A `TEMPLATES_DIR` or `DATABASE_URL` that cannot be used now fails with a message naming the variable and the path,
+  before the JWT secret file, the admin account or its credentials file are created.
+- Malformed JSON request bodies are answered with the standard `{"success": false, "error": ...}` envelope, and an
+  invalid session token no longer reveals the internal error name.
+- Command line mistakes are reported on stderr and exit with status 2.
 - CLI output (`status`, `stop`, `--daemon`, help) and the first-start/reset banners are printed in English.
 - Dependencies updated (sqlx 0.9, serde_json, url, tokio; Vite 8, Vitest 5, TypeScript 7), clearing every open
   RustSec and npm advisory except the informational `chrono` unmaintained notice.
 
 ### Added
 
+- `furnarius --version` (`-V`), a fuller `--help`, `.gitattributes` (LF for shell scripts) and `.editorconfig`.
+- Crate metadata: `rust-version` (1.88), keywords and categories.
 - The web UI is available in English (default) and Spanish. The language follows the saved choice or the browser
   language and can be switched on the login screen, in the sidebar and on the account page.
 - `THIRD-PARTY-LICENSES.txt` in release archives, `deny.toml` license and source policy, and CI jobs with stable
@@ -33,7 +43,16 @@ All notable changes to this project are documented here. The format follows
 - `scripts/screenshots/` regenerates the README screenshots from the real UI with demo data.
 - Threat model in `SECURITY.md`, English contributing and AI policy sections in the README.
 
+### Removed
+
+- The throwaway `fex-spike.yml` workflow.
+
+### Fixed
+
+- The installer uses the portable `cp -R`.
+- Tests that open `sqlite::memory:` no longer fail at random (an in-memory database lives in a single connection).
+
 ## History before the rename
 
 Versions up to `0.2.0-rc.1` were developed under the name **Hornero** (2026-09-30 to 2026-10-04) and were never
-published as releases.
+published as releases; the first public release of Furnarius is `0.2.0`.
