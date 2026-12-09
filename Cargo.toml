@@ -7,7 +7,7 @@ description = "Ultra-lightweight, multi-arch game server manager daemon"
 license = "Apache-2.0"
 repository = "https://github.com/PMolina00/furnarius"
 readme = "README.md"
-rust-version = "1.88"
+rust-version = "1.94"
 keywords = ["game-server", "docker", "control-panel", "self-hosted"]
 categories = ["command-line-utilities", "web-programming::http-server"]
 

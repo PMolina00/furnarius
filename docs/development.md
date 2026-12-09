@@ -2,7 +2,7 @@
 
 ## Requirements
 
-* **Rust 1.88 or newer** (stable) with `cargo`.
+* **Rust 1.94 or newer** (stable) with `cargo`.
 * **Node.js 20+** and **npm**.
 * A **C compiler** (and **NASM** on Windows) to build `aws-lc-sys`, the crypto backend of `jsonwebtoken`. On Windows
   the simplest route is to build inside WSL2.
