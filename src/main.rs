@@ -28,6 +28,10 @@ async fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match cli::run(args).await {
         Ok(()) => ExitCode::SUCCESS,
+        Err(error::AppError::Usage(message)) => {
+            eprintln!("furnarius: {message}\nRun `furnarius --help` for usage.");
+            ExitCode::from(2)
+        }
         Err(err) => {
             // The only place a fatal error is logged, so a failed start produces exactly one ERROR line.
             error!(error = %err, "Furnarius stopped because of an error");

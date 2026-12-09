@@ -138,3 +138,47 @@ async fn health_stays_degraded_across_cached_calls() {
         assert_eq!(body, Some(json!({"status": "degraded"})));
     }
 }
+
+#[tokio::test]
+async fn malformed_json_bodies_use_the_standard_error_envelope() {
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    let (state, _dir) = test_state().await;
+    let request = Request::post("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from("{broken"))
+        .unwrap();
+    let response = super::create_router(state.clone())
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        header_text(&response, header::CONTENT_TYPE),
+        Some("application/json")
+    );
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["success"], Value::Bool(false));
+    assert!(body["error"].is_string(), "{body}");
+}
+
+#[tokio::test]
+async fn an_invalid_token_does_not_expose_the_library_error_name() {
+    let (state, _dir) = test_state().await;
+    let (status, body) = send(
+        &state,
+        Method::GET,
+        "/api/templates",
+        Some("Bearer abc"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let text = body.unwrap().to_string();
+    assert!(!text.contains("InvalidToken"), "{text}");
+}

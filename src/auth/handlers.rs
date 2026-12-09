@@ -12,7 +12,7 @@ use crate::auth::password::{
 };
 use crate::auth::rate_limit::ClientIp;
 use crate::auth::{generate_jwt, hash_password, verify_password, AuthUser, Permission, Role};
-use crate::error::AppError;
+use crate::error::{AppError, AppJson};
 use crate::server::AppState;
 
 #[derive(Debug, Deserialize)]
@@ -63,7 +63,7 @@ const INVALID_CREDENTIALS_MSG: &str = "Invalid username or password";
 pub async fn login_handler(
     ClientIp(client): ClientIp,
     State(state): State<Arc<AppState>>,
-    Json(payload): Json<LoginRequest>,
+    AppJson(payload): AppJson<LoginRequest>,
 ) -> Result<Json<LoginResponse>, AppError> {
     // Counted before any verification so that concurrent guesses cannot get past the limit.
     let attempt = state
@@ -153,7 +153,7 @@ pub async fn list_users_handler(
 pub async fn create_user_handler(
     AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
-    Json(payload): Json<CreateUserRequest>,
+    AppJson(payload): AppJson<CreateUserRequest>,
 ) -> Result<Json<UserListItem>, AppError> {
     user.require(Permission::ManageUsers)?;
 
@@ -204,7 +204,7 @@ pub async fn change_password_handler(
     AuthUser(user): AuthUser,
     Path(target_id): Path<i64>,
     State(state): State<Arc<AppState>>,
-    Json(payload): Json<ChangePasswordRequest>,
+    AppJson(payload): AppJson<ChangePasswordRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let is_self = user.id == target_id;
     if !is_self {

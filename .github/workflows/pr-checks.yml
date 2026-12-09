@@ -24,7 +24,7 @@ jobs:
           missing=0
           for commit in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
             if ! git log -1 --format=%B "$commit" | grep -qE '^Signed-off-by: .+ <.+>$'; then
-              echo "::error::Commit $(git log -1 --format='%h %s' "$commit") is missing 'Signed-off-by'. Use 'git commit -s' (see README → Licencia de las contribuciones)."
+              echo "::error::Commit $(git log -1 --format='%h %s' "$commit") is missing 'Signed-off-by'. Use 'git commit -s' (see README → Contribution licensing)."
               missing=1
             fi
           done
@@ -39,8 +39,8 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          ticked=$(printf '%s\n' "$PR_BODY" | grep -cE '^- \[[xX]\] \*\*(Ninguno|Asistido|Generado) /' || true)
+          ticked=$(printf '%s\n' "$PR_BODY" | grep -cE '^- \[[xX]\] \*\*(None|Assisted|Generated)\*\*' || true)
           if [ "$ticked" -ne 1 ]; then
-            echo "::error::Tick exactly one option in the 'Uso de IA / AI usage' section of the PR template (found $ticked). See rules.md §6."
+            echo "::error::Tick exactly one option in the 'AI usage' section of the PR template (found $ticked). See rules.md §6."
             exit 1
           fi

@@ -5,7 +5,7 @@
 #
 # Re-running it upgrades the binary and the templates and keeps the configuration and the data.
 # Optional environment variables:
-#   FURNARIUS_VERSION   release tag to install (e.g. v0.2.0-rc.1); default: the latest stable release
+#   FURNARIUS_VERSION   release tag to install (e.g. v0.2.0); default: the latest stable release
 #   FURNARIUS_PORT      HTTP port of the panel on a first install; default: 8080
 #   FURNARIUS_BIND      IP address the panel listens on, on a first install; default: 127.0.0.1 (this host only).
 #                       The panel speaks plain HTTP: reach it through an SSH tunnel or a TLS reverse proxy
@@ -117,7 +117,7 @@ install_files() {
     install -m 0755 "$PACKAGE_DIR/furnarius" "$BIN_PATH"
     install -d -m 0755 "$SHARE_DIR"
     rm -rf "$SHARE_DIR/templates"
-    cp -r "$PACKAGE_DIR/templates" "$SHARE_DIR/templates"
+    cp -R "$PACKAGE_DIR/templates" "$SHARE_DIR/templates"
     chmod -R u=rwX,go=rX "$SHARE_DIR/templates"
     for doc in LICENSE NOTICE; do install -m 0644 "$PACKAGE_DIR/$doc" "$SHARE_DIR/$doc"; done
 }

@@ -242,6 +242,11 @@ async fn run_services(
         "Detected CPU architecture"
     );
 
+    // Paths first: a bad TEMPLATES_DIR or DATABASE_URL must fail before anything is created (secret file, admin
+    // account and credentials file).
+    let template_manager = TemplateManager::init(&config.templates_dir).await?;
+    let db_pool = init_db(&config.database_url).await?;
+
     // Mandatory secret, never a known default (rules.md §3.1).
     let jwt_env_secret = config.jwt_env_secret;
     let jwt_keys = tokio::task::spawn_blocking(move || {
@@ -249,8 +254,6 @@ async fn run_services(
     })
     .await
     .map_err(|e| AppError::Internal(format!("Spawn blocking error: {e}")))??;
-
-    let db_pool = init_db(&config.database_url).await?;
 
     ensure_admin_user(
         &db_pool,
@@ -267,8 +270,6 @@ async fn run_services(
 
     // Computed now so the first failed login of an unknown user is not slower than the rest.
     dummy_password_hash().await?;
-
-    let template_manager = TemplateManager::init(&config.templates_dir).await?;
 
     let docker_manager = DockerManager::connect();
     match docker_manager.check_health().await {

@@ -25,8 +25,11 @@ impl TemplateManager {
             dir_path: dir_path.to_string(),
         };
 
-        manager.ensure_templates_dir().await?;
-        manager.reload().await?;
+        let describe = |err: AppError| {
+            AppError::Config(format!("TEMPLATES_DIR '{dir_path}' is not usable: {err}"))
+        };
+        manager.ensure_templates_dir().await.map_err(describe)?;
+        manager.reload().await.map_err(describe)?;
 
         Ok(manager)
     }
@@ -172,6 +175,25 @@ impl TemplateManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_unusable_templates_dir_error_names_the_variable_and_the_path() {
+        let dir = crate::server::test_support::TestDir::new();
+        let file = dir.path().join("not-a-dir");
+        std::fs::write(&file, "x").unwrap();
+        let bad = file.join("templates");
+        let bad = bad.to_str().unwrap();
+
+        let message = match TemplateManager::init(bad).await {
+            Err(AppError::Config(message)) => message,
+            other => panic!(
+                "expected a configuration error, got {:?}",
+                other.map(|_| ())
+            ),
+        };
+        assert!(message.contains("TEMPLATES_DIR"), "{message}");
+        assert!(message.contains(bad), "{message}");
+    }
 
     #[tokio::test]
     async fn test_valheim_resolution_across_architectures() {

@@ -24,20 +24,40 @@ async fn connect(database_url: &str) -> Result<DbPool, AppError> {
         let path = Path::new(file_path);
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() && !parent.exists() {
-                tokio::fs::create_dir_all(parent).await?;
+                tokio::fs::create_dir_all(parent).await.map_err(|err| {
+                    AppError::Config(format!(
+                        "DATABASE_URL '{database_url}': cannot create the directory '{}': {err}",
+                        parent.display()
+                    ))
+                })?;
             }
         }
     }
 
-    let connection_options = SqliteConnectOptions::from_str(database_url)?
+    let connection_options = SqliteConnectOptions::from_str(database_url)
+        .map_err(|err| {
+            AppError::Config(format!("DATABASE_URL '{database_url}' is not valid: {err}"))
+        })?
         .create_if_missing(true)
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
         .synchronous(sqlx::sqlite::SqliteSynchronous::Normal);
 
+    // Every connection to `sqlite::memory:` is its own empty database, so a pool of several would make the schema
+    // appear and disappear depending on which connection answers.
+    let max_connections = if database_url.contains(":memory:") {
+        1
+    } else {
+        5
+    };
     let pool = SqlitePoolOptions::new()
-        .max_connections(5)
+        .max_connections(max_connections)
         .connect_with(connection_options)
-        .await?;
+        .await
+        .map_err(|err| {
+            AppError::Config(format!(
+                "DATABASE_URL '{database_url}': cannot open the database: {err}"
+            ))
+        })?;
 
     info!("Connected to embedded SQLite database");
     Ok(pool)
@@ -56,6 +76,24 @@ mod tests {
     use super::*;
     use crate::error::AppError;
     use migrations::{apply_migrations, Migration};
+
+    #[tokio::test]
+    async fn an_unusable_database_path_error_names_the_variable_and_the_url() {
+        let dir = crate::server::test_support::TestDir::new();
+        let file = dir.path().join("not-a-dir");
+        std::fs::write(&file, "x").unwrap();
+        let url = format!("sqlite:{}/sub/x.db", file.display());
+
+        let message = match init_db(&url).await {
+            Err(AppError::Config(message)) => message,
+            other => panic!(
+                "expected a configuration error, got {:?}",
+                other.map(|_| ())
+            ),
+        };
+        assert!(message.contains("DATABASE_URL"), "{message}");
+        assert!(message.contains(&url), "{message}");
+    }
 
     /// A fresh schema must reject a user without an explicit role instead of defaulting it to administrator.
     #[tokio::test]

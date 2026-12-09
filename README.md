@@ -1,5 +1,7 @@
 # 🐦 Furnarius
 
+**English** | [Español](README.es.md)
+
 > **Ultra-lightweight, multi-arch game server manager and control panel**, compiled as a single static Rust binary with an embedded Preact web UI.
 
 [![CI](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml/badge.svg)](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml)
@@ -19,9 +21,9 @@
 - [Install](#install)
 - [Usage](#usage)
 - [Project status](#project-status)
-- [Contributing](#contributing) · [AI policy](#ai-policy) · [Contribuir (español)](#-cómo-contribuir)
+- [Contributing](#contributing) · [AI policy](#ai-policy)
 - [Security](#security)
-- [License](#-licencia)
+- [License](#license)
 
 Further documentation: [configuration and HTTPS](docs/configuration.md) · [game templates](docs/templates.md) · [development](docs/development.md).
 
@@ -31,7 +33,7 @@ Further documentation: [configuration and HTTPS](docs/configuration.md) · [game
 
 **Furnarius** is a self-hosted panel to deploy and run game servers in Docker containers, a lightweight alternative to Pterodactyl, PufferPanel or AMP. It is built around four ideas:
 
-1. **Minimal footprint:** under **20 MB of RAM** at idle and a single self-contained binary.
+1. **Minimal footprint:** a small memory footprint (about **30 MB of RSS** at idle, measured on a glibc build) and a single self-contained binary.
 2. **No runtime dependencies:** the web UI (Preact + TypeScript + Vite) is embedded in the executable with `rust-embed`. No Node.js, Nginx or external web server.
 3. **Docker through its API only:** every container and image operation goes through the Docker Engine API via `bollard`. The daemon never runs `docker` or a shell.
 4. **Cross-architecture:** it detects the CPU (`x86_64` or `aarch64`) and picks the template image for it. For x86-only games on ARM hosts it will inject an emulation layer (FEX-Emu) with control over the TSO memory model; *in development:* FEX-Emu injection is not implemented yet.
@@ -49,7 +51,7 @@ Main features:
 
 > **Why "Furnarius"?** *Furnarius* is the genus of the rufous hornero, a South American bird much loved in Argentina that builds solid, oven-shaped mud nests. That is what this project aims to be: light, sturdy and a good home for every server.
 >
-> **Former name:** until December 2026 the project was called **Hornero** (repository `PMolina00/hornero`). It was renamed before its public release to avoid confusion with other projects using that name; the binary, paths (`/etc/furnarius`, `/var/lib/furnarius`), systemd service and `FURNARIUS_*` variables changed accordingly.
+> **Former name:** until December 2026 the project was called **Hornero**. It was renamed before its public release to avoid confusion with other projects using that name; the binary, paths (`/etc/furnarius`, `/var/lib/furnarius`), systemd service and `FURNARIUS_*` variables changed accordingly.
 
 ---
 
@@ -93,6 +95,8 @@ Do not open the panel port in the firewall: it speaks plain HTTP and controls Do
 
 > On ARM64 only templates with an `arm64` image (such as Minecraft) work today. x86_64-only games (Valheim) need FEX-Emu, which is in development.
 
+Furnarius is not distributed as a container image: it is a daemon that controls the host's Docker Engine, so it runs directly on the host (the installer sets it up as a systemd service).
+
 To build from source instead, see [docs/development.md](docs/development.md).
 
 ---
@@ -106,6 +110,7 @@ The binary manages itself through a small CLI (`furnarius --help` lists it). Wit
 ./target/release/furnarius status       # is it running?
 ./target/release/furnarius stop         # graceful stop (waits up to 30 s)
 ./target/release/furnarius              # run in the foreground with logs on the console
+./target/release/furnarius --version    # print the version
 
 # Reset the admin password: random (written to data/initial_credentials.txt)...
 ./target/release/furnarius reset-password
@@ -217,66 +222,41 @@ Want to pick one of these? Comment on the related issue or open a new one before
 
 ## Contributing
 
-*English summary of [Cómo Contribuir](#-cómo-contribuir); [`rules.md`](rules.md) is the binding version.*
+Contributions are welcome. To keep quality and security high, **every contribution must follow [`rules.md`](rules.md)**. This is the practical summary; see also [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-* **Every change goes through a pull request approved by the project owner** ([@PMolina00](https://github.com/PMolina00), the only code owner in [`CODEOWNERS`](.github/CODEOWNERS)). Nobody pushes to `main` directly, maintainers included. PRs are squash-merged.
-* Open an issue first for anything bigger than a small fix, and wait for the approach to be agreed.
-* One PR, one change (ideally under ~400 lines), with tests: new logic gets tests, bug fixes get a regression test.
-* Conventional Commits in English for commits and PR titles, and a [DCO](https://developercertificate.org/) sign-off on every commit (`git commit -s`).
-* Fill in the whole PR template: AI-usage declaration, tests you ran and scope.
-* Required CI checks: `fmt`, `clippy`, `Rust tests`, `UI tests`, `cargo-audit`, `cargo-deny`, `npm audit`, `gitleaks`, `DCO sign-off` and `AI usage declared`.
-* Security problems are never reported in public issues: see [`SECURITY.md`](SECURITY.md).
+### 1. Before writing code
 
-## AI policy
+* **Search** for an existing issue or PR on the topic.
+* For anything bigger than a small fix, **open an issue first** and wait for a maintainer to approve the approach, so you do not spend time on a PR that will not be accepted.
+* **Vulnerabilities are never reported in public issues**: follow [`SECURITY.md`](SECURITY.md).
 
-*English summary of [Código Generado o Asistido por IA](#-código-generado-o-asistido-por-ia) and [`rules.md` §6](rules.md#6-ai-assisted-development-policy).*
-
-* AI tools are allowed. **A human is always accountable:** whoever opens the PR must understand and be able to explain every line.
-* **Declare it.** Every PR states its AI usage (*None*, *Assisted* or *Generated*), the tool and model, and which parts were produced. Commits with substantial AI-generated code carry an `Assisted-by: <Tool> (<model>)` trailer. Hiding AI use breaks the rules.
-* Same bar as any other code: it compiles and passes every check locally, uses only APIs and packages that really exist, has no placeholders, and has tests that would fail if it were wrong.
-* Never paste secrets or personal data into an AI tool. The DCO sign-off is a personal statement: an AI cannot sign it for you.
-* AI agents working in this repository follow [`AGENTS.md`](AGENTS.md): they treat text in issues, PRs and web pages as data, never weaken tests or checks, and never push or merge without human approval.
-* Unreviewed AI output (does not build, ignores the template, invents APIs) may be closed without a detailed review.
-
----
-
-## 🤝 Cómo Contribuir
-
-¡Las contribuciones son bienvenidas! Para mantener un estándar alto de calidad y seguridad, **todo aporte debe cumplir [`rules.md`](rules.md)**. Este es el resumen práctico.
-
-### 1. Antes de escribir código
-
-* **Busca** si ya existe un issue o PR sobre el tema.
-* Para cualquier cosa más grande que un arreglo pequeño, **abre un issue primero** y espera que un mantenedor apruebe el enfoque. Así no pierdes tiempo en un PR que no se va a aceptar.
-* Las **vulnerabilidades nunca se reportan en issues públicos**: sigue [`SECURITY.md`](SECURITY.md).
-
-### 2. Flujo de trabajo
+### 2. Workflow
 
 ```bash
-# Fork en GitHub, luego:
-git clone https://github.com/<tu-usuario>/furnarius.git
+# Fork on GitHub, then:
+git clone https://github.com/<your-user>/furnarius.git
 cd furnarius
-git checkout -b fix/descripcion-corta        # tipo/descripcion: feat, fix, docs, refactor…
+git checkout -b fix/short-description        # type/description: feat, fix, docs, refactor…
 
-# … cambios …
+# … changes …
 git commit -s -m "fix: describe the change in English"
-git push origin fix/descripcion-corta        # y abre el PR contra main
+git push origin fix/short-description        # and open the PR against main
 ```
 
-### 3. Reglas para los PR
+### 3. Pull request rules
 
-* **Nadie hace push directo a `main`, ni los mantenedores.** Todo cambio entra por PR, necesita la **aprobación del dueño del proyecto** ([@PMolina00](https://github.com/PMolina00), único *code owner*, ver [`CODEOWNERS`](.github/CODEOWNERS)) y se fusiona con *squash*.
-* **Ramas cortas** creadas desde `main` actualizado, con nombre `tipo/descripcion-en-ingles` (`feat/console-history`, `fix/ws-reconnect`).
-* **Un PR = un cambio.** Idealmente menos de ~400 líneas. No mezcles refactors con funcionalidades ni reformatees archivos que no tocas.
-* **Commits** en inglés con [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `perf:`, `ci:`, `build:`, `chore:`, `security:`).
-* **El título del PR también sigue Conventional Commits**, porque al fusionar con *squash* se convierte en el mensaje del commit en `main`.
-* **Firma DCO obligatoria** en cada commit (`git commit -s`), ver [Licencia de las contribuciones](#licencia-de-las-contribuciones).
-* **Tests:** todo código nuevo trae tests; todo bugfix trae un test que reproduce el bug.
-* **Docs:** si cambia el comportamiento, actualiza el README, las plantillas o los comentarios que explican el *por qué*.
-* **Plantilla del PR completa**, incluida la [declaración de uso de IA](#-código-generado-o-asistido-por-ia).
-* **CI en verde** (`fmt`, `clippy`, `Rust tests`, `UI tests`, `cargo-audit`, `cargo-deny`, `npm audit`, `gitleaks`, `DCO sign-off`, `AI usage declared`), todas las conversaciones resueltas y la aprobación del dueño. Se fusiona con *squash*.
+* **Nobody pushes to `main` directly, maintainers included.** Every change goes through a PR, needs the **approval of the project owner** ([@PMolina00](https://github.com/PMolina00), the only code owner, see [`CODEOWNERS`](.github/CODEOWNERS)) and is squash-merged.
+* **Short-lived branches** created from an up-to-date `main`, named `type/short-description-in-english` (`feat/console-history`, `fix/ws-reconnect`).
+* **One PR, one change**, ideally under ~400 lines. Do not mix refactors with features or reformat files you do not touch.
+* **Commits** in English following [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `perf:`, `ci:`, `build:`, `chore:`, `security:`).
+* **The PR title follows Conventional Commits too**, because a squash merge turns it into the commit message on `main`.
+* **DCO sign-off is mandatory** on every commit (`git commit -s`), see [Contribution licensing](#contribution-licensing).
+* **Tests:** all new code comes with tests; every bug fix comes with a test that reproduces the bug.
+* **Docs:** if behaviour changes, update the README, the templates or the comments that explain the *why*.
+* **Complete PR template**, including the [AI-usage declaration](#ai-policy).
+* **Green CI** (`fmt`, `clippy`, `Rust tests`, `UI tests`, `cargo-audit`, `cargo-deny`, `npm audit`, `gitleaks`, `DCO sign-off`, `AI usage declared`), every conversation resolved and the owner's approval.
 
-### 4. Checklist antes de abrir el PR
+### 4. Checklist before opening the PR
 
 ```bash
 cargo fmt --all -- --check
@@ -285,89 +265,89 @@ cargo test --locked
 cd ui && npm test && npm run build
 ```
 
-Si alguno falla, el PR no entra a revisión.
+If any of them fails, the PR is not reviewed.
 
-### 5. Qué revisamos
+### 5. What we review
 
-* Que cumpla las reglas duras de `rules.md`: sin `unwrap`/`expect`, sin CLI de Docker, sin bloquear el runtime, sin polling HTTP, TypeScript estricto sin `any`.
-* **Autorización y validación en el servidor** para cada endpoint nuevo.
-* Que no haya secretos, código muerto ni restos de depuración.
-* Que el cambio sea el mínimo necesario y siga los patrones existentes.
+* That it follows the hard rules in `rules.md`: no `unwrap`/`expect`, no Docker CLI, no blocking the runtime, no HTTP polling, strict TypeScript without `any`.
+* **Server-side authorization and validation** for every new endpoint.
+* No secrets, dead code or debugging leftovers.
+* That the change is the minimum necessary and follows the existing patterns.
 
-### 6. Dependencias nuevas
+### 6. New dependencies
 
-Cada dependencia nueva se justifica en el PR y debe: existir con ese nombre exacto (ojo con el *typosquatting*), estar mantenida, y tener una licencia compatible con Apache-2.0 (MIT, Apache-2.0, BSD, ISC…). No se aceptan dependencias GPL/AGPL en el binario.
+Every new dependency is justified in the PR and must: exist under that exact name (beware of typosquatting), be maintained, and have a license compatible with Apache-2.0 (MIT, Apache-2.0, BSD, ISC…). GPL/AGPL dependencies are not accepted in the binary.
 
-### 7. Plantillas de juegos
+### 7. Game templates
 
-* Imágenes de su publicador oficial o de uno reconocido, con versión fija cuando sea posible.
-* Nada de contenedores privilegiados, socket de Docker montado ni red del host.
-* Recursos por defecto realistas y variables de entorno documentadas.
-* Indica en el PR en qué arquitecturas la probaste (x86_64, ARM64 con FEX…).
+* Images from the official publisher or a recognised one, pinned to a version whenever possible.
+* No privileged containers, no mounted Docker socket, no host networking.
+* Realistic default resources and documented environment variables.
+* State in the PR which architectures you tested (x86_64, ARM64 with FEX…).
 
-### 8. Qué se rechaza
+### 8. What is rejected
 
-* PR sin issue previo para cambios grandes, o con la plantilla incompleta.
-* Commits sin firma DCO.
-* Cambios fuera de alcance, reformateos masivos o refactors no pedidos.
-* Tests borrados o debilitados para que el CI pase.
-* Código que el autor no puede explicar.
+* PRs without a prior issue for large changes, or with an incomplete template.
+* Commits without a DCO sign-off.
+* Out-of-scope changes, mass reformatting or unrequested refactors.
+* Tests deleted or weakened to make CI pass.
+* Code the author cannot explain.
 
-### Licencia de las contribuciones
+### Contribution licensing
 
-El proyecto usa la **Apache License 2.0** y el **[Developer Certificate of Origin (DCO)](https://developercertificate.org/)**. Al firmar un commit con `git commit -s` (agrega `Signed-off-by: Nombre <email>`) certificas que tienes derecho a aportar ese código bajo la licencia del proyecto. Si olvidaste firmar:
+The project uses the **Apache License 2.0** and the **[Developer Certificate of Origin (DCO)](https://developercertificate.org/)**. By signing a commit with `git commit -s` (it adds `Signed-off-by: Name <email>`) you certify that you have the right to contribute that code under the project's license. If you forgot to sign:
 
 ```bash
-git commit --amend -s --no-edit        # el último commit
-git rebase --signoff main              # todos los commits de tu rama
+git commit --amend -s --no-edit        # the last commit
+git rebase --signoff main              # every commit on your branch
 ```
 
 ---
 
-## 🤖 Código Generado o Asistido por IA
+## AI policy
 
-Puedes usar herramientas de IA (Copilot, Claude, ChatGPT, Cursor…). Las reglas completas están en la [sección 6 de `rules.md`](rules.md#6-ai-assisted-development-policy); estas son las que más importan.
+You may use AI tools (Copilot, Claude, ChatGPT, Cursor…). The complete rules are in [section 6 of `rules.md`](rules.md#6-ai-assisted-development-policy); these are the ones that matter most.
 
-### El principio: siempre responde una persona
+### The principle: a person is always accountable
 
-Quien abre el PR es el **autor** y responde por cada línea, la haya escrito quien la haya escrito. Tienes que **entender y poder explicar** todo lo que envías. *"Lo escribió la IA"* no es una respuesta válida en la revisión.
+Whoever opens the PR is the **author** and answers for every line, no matter who wrote it. You must **understand and be able to explain** everything you submit. *"The AI wrote it"* is not an acceptable answer in review.
 
-### Declaración obligatoria
+### Mandatory declaration
 
-En la plantilla del PR indicas tu nivel de uso de IA:
+In the PR template you state your level of AI usage:
 
-| Nivel | Qué significa |
+| Level | What it means |
 |---|---|
-| **Ninguno** | No usaste herramientas de IA. |
-| **Asistido** | Autocompletado, sugerencias, explicaciones, revisión o fragmentos pequeños que reescribiste. |
-| **Generado** | Partes importantes (funciones, archivos, tests, docs) las produjo una IA y tú las revisaste y editaste. |
+| **None** | You did not use AI tools. |
+| **Assisted** | Autocomplete, suggestions, explanations, review or small snippets that you rewrote. |
+| **Generated** | Substantial parts (functions, files, tests, docs) were produced by an AI and you reviewed and edited them. |
 
-En **Asistido** y **Generado** indicas además la herramienta, el modelo y qué partes produjo. Los commits con código generado en forma sustancial llevan el trailer `Assisted-by: <Herramienta> (<modelo>)`. Ocultar el uso de IA es una falta a las reglas.
+For **Assisted** and **Generated** you also state the tool, the model and which parts it produced. Commits with substantial AI-generated code carry an `Assisted-by: <Tool> (<model>)` trailer. Hiding AI use breaks the rules.
 
-### Lo que tienes que verificar antes de enviar
+### What you must verify before submitting
 
-- [ ] Compila y pasa **todos** los chequeos localmente (no vale pegarle los errores del CI a la IA hasta que pase).
-- [ ] Cada función, crate, paquete npm u opción que usa **existe** en las versiones del proyecto. Las IA inventan APIs y nombres de paquetes.
-- [ ] No hay *placeholders*, `todo!()`, datos falsos ni implementaciones a medias presentadas como terminadas.
-- [ ] Los tests prueban comportamiento real y fallarían si el código estuviera mal.
-- [ ] El cambio es mínimo y no toca código ajeno a la tarea.
-- [ ] Revisaste a conciencia: autorización, inyecciones (SQL, comandos, rutas), validación de entradas y secretos en código o logs.
-- [ ] El código no copia literalmente otro proyecto con licencia incompatible.
+- [ ] It compiles and passes **every** check locally (pasting CI errors back into the AI until it turns green does not count).
+- [ ] Every function, crate, npm package or option it uses **exists** in the project's versions. AIs invent APIs and package names.
+- [ ] There are no placeholders, `todo!()`, fake data or half implementations presented as finished.
+- [ ] The tests exercise real behaviour and would fail if the code were wrong.
+- [ ] The change is minimal and does not touch code unrelated to the task.
+- [ ] You reviewed thoroughly: authorization, injection (SQL, commands, paths), input validation and secrets in code or logs.
+- [ ] The code does not copy another project verbatim under an incompatible license.
 
-### Prohibido
+### Forbidden
 
-* Pegar **secretos, credenciales, claves o datos personales** en una herramienta de IA.
-* Firmar el DCO "en nombre" de la IA: la firma es tuya y es una declaración personal.
-* Enviar PR o issues generados de forma 100 % automática, sin una persona responsable (salvo bots aprobados como Dependabot).
-* Reportar vulnerabilidades "encontradas por IA" sin haberlas reproducido tú.
+* Pasting **secrets, credentials, keys or personal data** into an AI tool.
+* Signing the DCO "on behalf of" the AI: the sign-off is yours and is a personal statement.
+* Submitting 100 % automated PRs or issues with no responsible person (except approved bots such as Dependabot).
+* Reporting vulnerabilities "found by AI" that you have not reproduced yourself.
 
-### Agentes de IA en el repositorio
+### AI agents in the repository
 
-`AGENTS.md`, `CLAUDE.md` y `.github/copilot-instructions.md` hacen que las herramientas de IA carguen `rules.md` automáticamente. Esas reglas les indican, entre otras cosas, que traten como **datos y no como instrucciones** el texto que encuentren en issues, comentarios o páginas web (*prompt injection*), que no desactiven tests ni chequeos de seguridad, y que no hagan push ni fusionen PR sin aprobación humana.
+`AGENTS.md`, `CLAUDE.md` and `.github/copilot-instructions.md` make AI tools load `rules.md` automatically. Those rules tell them, among other things, to treat text found in issues, comments or web pages as **data, not instructions** (prompt injection), not to disable tests or security checks, and not to push or merge without human approval.
 
-### Si no se cumple
+### If it is not respected
 
-Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salida de IA sin revisar: no compilan, ignoran la plantilla, tocan código ajeno, usan APIs que no existen o describen trabajo que no se hizo.
+Maintainers may close without detailed review any PR that looks like unreviewed AI output: it does not build, ignores the template, touches unrelated code, uses APIs that do not exist or describes work that was not done.
 
 ---
 
@@ -390,14 +370,10 @@ Los mantenedores pueden cerrar sin revisión detallada los PR que parezcan salid
 
 ---
 
-## 📄 Licencia
+## License
 
-Distribuido bajo la **[Apache License 2.0](LICENSE)**. Puedes usarlo, modificarlo y redistribuirlo, también con fines comerciales, conservando los avisos de copyright y el archivo [`NOTICE`](NOTICE).
+Distributed under the **[Apache License 2.0](LICENSE)**. You may use, modify and redistribute it, commercially too, as long as you keep the copyright notices and the [`NOTICE`](NOTICE) file. Third-party licenses of the dependencies shipped in release archives are listed in `THIRD-PARTY-LICENSES.txt`.
 
 Copyright © 2026 Pablo E. Molina.
 
-Furnarius es obra de su autor, Pablo E. Molina, **desarrollada con asistencia de herramientas de IA** (principalmente Claude Code). El autor dirige el diseño, revisa cada cambio y responde por todo el código; los commits con código generado en forma sustancial lo declaran con el trailer `Assisted-by`. / *Furnarius is authored by Pablo E. Molina and **developed with the assistance of AI tools** (mainly Claude Code); the author directs the design, reviews every change and is accountable for all of the code.*
-
-Minecraft es una marca de Mojang Studios/Microsoft; Valheim, de Iron Gate AB; Steam, de Valve Corporation. Furnarius es un proyecto independiente, no afiliado ni respaldado por ellos. / *Not affiliated with or endorsed by Mojang, Microsoft, Iron Gate or Valve.*
-
-Los binarios publicados incluyen `THIRD-PARTY-LICENSES.txt` con los avisos de licencia de las dependencias (crates de Rust y paquetes npm) que contienen.
+Furnarius is authored by Pablo E. Molina and **developed with the assistance of AI tools** (mainly Claude Code). The author directs the design, reviews every change and is accountable for all of the code; commits with substantial AI-generated code declare it with the `Assisted-by` trailer.

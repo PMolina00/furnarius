@@ -43,7 +43,7 @@ describe('session expiry', () => {
     vi.unstubAllGlobals();
   });
 
-  it('a 401 from any request returns to the login screen (C03-B1 regression)', async () => {
+  it('a 401 from any request returns to the login screen (regression)', async () => {
     const { state } = await loadLoggedInState();
 
     await state.refreshServers();
