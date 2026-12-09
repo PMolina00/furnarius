@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::auth::{AuthUser, Permission};
 use crate::docker::{ContainerLiveState, DockerManager};
-use crate::error::AppError;
+use crate::error::{AppError, AppJson};
 use crate::server::AppState;
 use crate::servers::lifecycle::{
     persist_or_discard, remove_container_if_present, update_then_persist, world_data_deleted,
@@ -28,7 +28,7 @@ use crate::templates::model::{GameTemplate, StopTimeout};
 pub async fn create_server_handler(
     AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
-    Json(payload): Json<CreateServerRequest>,
+    AppJson(payload): AppJson<CreateServerRequest>,
 ) -> Result<Json<GameServerDetailed>, AppError> {
     user.require(Permission::CreateServer)?;
 
@@ -181,7 +181,7 @@ pub async fn update_server_resources_handler(
     AuthUser(user): AuthUser,
     State(state): State<Arc<AppState>>,
     Path(uuid): Path<String>,
-    Json(payload): Json<UpdateResourcesRequest>,
+    AppJson(payload): AppJson<UpdateResourcesRequest>,
 ) -> Result<Json<GameServerDetailed>, AppError> {
     // Resizing is bounded exactly like deploying, so it needs the same permission.
     user.require(Permission::CreateServer)?;

@@ -1,3 +1,5 @@
+use axum::extract::rejection::JsonRejection;
+use axum::extract::FromRequest;
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use thiserror::Error;
@@ -31,6 +33,14 @@ pub enum AppError {
     #[error("Conflict: {0}")]
     Conflict(String),
 
+    /// Wrong command line; the CLI reports it on stderr and exits with status 2.
+    #[error("{0}")]
+    Usage(String),
+
+    /// A request body the JSON extractor refused (syntax error, wrong content type, missing field...).
+    #[error("Invalid request body: {message}")]
+    InvalidBody { status: StatusCode, message: String },
+
     #[error("Too many requests: {message}")]
     TooManyRequests {
         message: String,
@@ -63,10 +73,12 @@ impl AppError {
             AppError::Auth(_) | AppError::Jwt(_) => StatusCode::UNAUTHORIZED,
             AppError::Forbidden(_) => StatusCode::FORBIDDEN,
             AppError::NotFound(_) => StatusCode::NOT_FOUND,
-            AppError::BadRequest(_) | AppError::Template(_) | AppError::AddrParse(_) => {
-                StatusCode::BAD_REQUEST
-            }
+            AppError::BadRequest(_)
+            | AppError::Usage(_)
+            | AppError::Template(_)
+            | AppError::AddrParse(_) => StatusCode::BAD_REQUEST,
             AppError::Conflict(_) => StatusCode::CONFLICT,
+            AppError::InvalidBody { status, .. } => *status,
             AppError::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             AppError::Docker(_) => StatusCode::BAD_GATEWAY,
             AppError::GatewayTimeout(_) => StatusCode::GATEWAY_TIMEOUT,
@@ -101,11 +113,15 @@ impl AppError {
             | AppError::Forbidden(msg)
             | AppError::NotFound(msg)
             | AppError::BadRequest(msg)
+            | AppError::Usage(msg)
             | AppError::Conflict(msg)
             // Not in the generic 5xx list: the message names the image and the limit, no internal detail.
             | AppError::GatewayTimeout(msg) => msg.clone(),
-            AppError::TooManyRequests { message, .. } => message.clone(),
-            AppError::Jwt(err) => format!("Invalid token: {err}"),
+            AppError::TooManyRequests { message, .. } | AppError::InvalidBody { message, .. } => {
+                message.clone()
+            }
+            // The library's error variant names (`InvalidToken`, `ExpiredSignature`...) are internal detail.
+            AppError::Jwt(_) => "Invalid or expired token".to_string(),
             AppError::Template(err) => format!("Template Parse Error: {err}"),
             AppError::AddrParse(err) => format!("Invalid Address: {err}"),
             AppError::Docker(_)
@@ -116,6 +132,21 @@ impl AppError {
         }
     }
 }
+
+impl From<JsonRejection> for AppError {
+    fn from(rejection: JsonRejection) -> Self {
+        AppError::InvalidBody {
+            status: rejection.status(),
+            message: rejection.body_text(),
+        }
+    }
+}
+
+/// `axum::Json` for request bodies, but a malformed body is answered with the standard error envelope
+/// (`{"success": false, "error": ...}`) instead of axum's plain-text rejection.
+#[derive(FromRequest)]
+#[from_request(via(axum::Json), rejection(AppError))]
+pub struct AppJson<T>(pub T);
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
@@ -320,6 +351,44 @@ mod tests {
             let (_, body) = status_and_body(error).await;
             assert_eq!(error_text(&body), "keep me");
         }
+    }
+
+    #[tokio::test]
+    async fn invalid_token_message_does_not_name_the_library_error() {
+        let jwt_error: jsonwebtoken::errors::Error =
+            jsonwebtoken::errors::ErrorKind::InvalidToken.into();
+        let (status, body) = status_and_body(AppError::Jwt(jwt_error)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(error_text(&body), "Invalid or expired token");
+    }
+
+    #[tokio::test]
+    async fn malformed_json_body_gets_the_standard_envelope() {
+        use axum::body::Body;
+        use axum::http::Request;
+        use axum::routing::post;
+        use tower::ServiceExt;
+
+        async fn echo(AppJson(value): AppJson<serde_json::Value>) -> axum::Json<serde_json::Value> {
+            axum::Json(value)
+        }
+        let app = axum::Router::new().route("/", post(echo));
+        let request = Request::post("/")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{not json"))
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            response.headers().get(header::CONTENT_TYPE),
+            Some(&HeaderValue::from_static("application/json"))
+        );
+        let bytes = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["success"], false);
+        assert!(error_text(&body).contains("JSON"), "{body}");
     }
 
     #[tokio::test]

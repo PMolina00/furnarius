@@ -32,6 +32,7 @@ pub enum Command {
     Status,
     ResetPassword(PasswordInput),
     Help,
+    Version,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,14 +52,14 @@ pub fn parse_command(args: &[String]) -> Result<Command, AppError> {
         ["stop"] => Ok(Command::Stop),
         ["status"] => Ok(Command::Status),
         ["--help" | "-h"] => Ok(Command::Help),
+        ["--version" | "-V"] => Ok(Command::Version),
         ["reset-password"] => Ok(Command::ResetPassword(PasswordInput::Generate)),
         ["reset-password", "--stdin"] => Ok(Command::ResetPassword(PasswordInput::Stdin)),
-        ["reset-password", _] => Err(AppError::BadRequest(
+        ["reset-password", _] => Err(AppError::Usage(
             "A password on the command line is not accepted (it would stay in the shell history); pipe it to `furnarius reset-password --stdin` instead".into(),
         )),
-        _ => Err(AppError::BadRequest(
-            "Unknown command or arguments; run `furnarius --help`".into(),
-        )),
+        // The arguments are not echoed: they could be a password typed in the wrong place.
+        _ => Err(AppError::Usage("unknown command or arguments".into())),
     }
 }
 
@@ -71,6 +72,10 @@ pub async fn run(args: Vec<String>) -> Result<(), AppError> {
         Command::ResetPassword(input) => reset_password(input).await,
         Command::Help => {
             print_help();
+            Ok(())
+        }
+        Command::Version => {
+            println!("furnarius {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
     }
@@ -222,7 +227,11 @@ async fn print_status() -> Result<(), AppError> {
 }
 
 fn print_help() {
-    println!("Furnarius CLI");
+    println!(
+        "Furnarius {} - game server manager daemon",
+        env!("CARGO_PKG_VERSION")
+    );
+    println!();
     println!("Usage:");
     println!("  furnarius                         Run in the foreground");
     println!("  furnarius --daemon                Run as a background daemon (frees the terminal)");
@@ -230,6 +239,11 @@ fn print_help() {
     println!("  furnarius status                  Show the daemon status");
     println!("  furnarius reset-password          Generate a new admin password (stored in data/initial_credentials.txt)");
     println!("  furnarius reset-password --stdin  Read the admin password from standard input (12 to 128 characters)");
+    println!("  furnarius --version               Print the version");
+    println!("  furnarius --help                  Print this help");
+    println!();
+    println!("Configuration is read from environment variables (BIND_ADDRESS, PORT, DATABASE_URL, TEMPLATES_DIR,");
+    println!("JWT_SECRET, ADMIN_PASSWORD, RUST_LOG); see docs/configuration.md.");
 }
 
 #[cfg(test)]
@@ -243,8 +257,8 @@ mod tests {
 
     fn bad_request_message(result: Result<Command, AppError>) -> String {
         match result {
-            Err(AppError::BadRequest(message)) => message,
-            other => panic!("expected BadRequest, got {other:?}"),
+            Err(AppError::Usage(message)) => message,
+            other => panic!("expected a usage error, got {other:?}"),
         }
     }
 
@@ -259,6 +273,8 @@ mod tests {
         assert_eq!(parse(&["status"]).unwrap(), Command::Status);
         assert_eq!(parse(&["-h"]).unwrap(), Command::Help);
         assert_eq!(parse(&["--help"]).unwrap(), Command::Help);
+        assert_eq!(parse(&["--version"]).unwrap(), Command::Version);
+        assert_eq!(parse(&["-V"]).unwrap(), Command::Version);
     }
 
     #[test]
@@ -281,7 +297,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_commands_and_extra_arguments_are_bad_requests() {
+    fn unknown_commands_and_extra_arguments_are_usage_errors() {
         for args in [
             &["frobnicate"][..],
             &["stop", "now"],
@@ -290,10 +306,7 @@ mod tests {
             &["--worker", "x"],
             &["--stdin"],
         ] {
-            assert!(
-                matches!(parse(args), Err(AppError::BadRequest(_))),
-                "{args:?}"
-            );
+            assert!(matches!(parse(args), Err(AppError::Usage(_))), "{args:?}");
         }
     }
 
