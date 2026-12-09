@@ -1,4 +1,5 @@
 import { cpuPriorityLabel, emulationLabel, formatMemory, serverHostPorts } from '../format';
+import { msg } from '../i18n';
 import { serverDetailPath } from '../router';
 import { runServerAction } from '../serverActions';
 import type { ServerStatusView } from '../serverStatus';
@@ -20,29 +21,30 @@ const GRID_COLUMNS =
 
 function RowActions({ server, status }: Pick<ServerRowData, 'server' | 'status'>) {
   const disabled = status.busy;
+  const m = msg().actions;
   return (
     <div className="flex w-[164px] items-center justify-end gap-0.5">
       {server.running ? (
         <>
-          <IconButton icon="stop" label="Detener" disabled={disabled} onClick={() => runServerAction(server, 'stop')} />
-          <IconButton icon="restart" label="Reiniciar" disabled={disabled} onClick={() => runServerAction(server, 'restart')} />
+          <IconButton icon="stop" label={m.stop} disabled={disabled} onClick={() => runServerAction(server, 'stop')} />
+          <IconButton icon="restart" label={m.restart} disabled={disabled} onClick={() => runServerAction(server, 'restart')} />
         </>
       ) : (
         <IconButton
           icon="play"
-          label="Iniciar"
+          label={m.start}
           disabled={disabled}
           className="text-ok hover:text-ok"
           onClick={() => runServerAction(server, 'start')}
         />
       )}
-      <IconButton icon="terminal" label="Abrir consola" onClick={() => (consoleActiveServer.value = server)} />
-      <IconButton icon="sliders" label="Editar recursos" onClick={() => (resourcesActiveServer.value = server)} />
+      <IconButton icon="terminal" label={m.openConsole} onClick={() => (consoleActiveServer.value = server)} />
+      <IconButton icon="sliders" label={m.editResources} onClick={() => (resourcesActiveServer.value = server)} />
       {/* Mirrors the server-side DeleteServer permission (admins only); hiding it is UX, the API enforces it. */}
       {isAdmin.value && (
         <IconButton
           icon="trash"
-          label="Eliminar"
+          label={m.delete}
           disabled={disabled}
           className="hover:text-err"
           onClick={() => runServerAction(server, 'delete')}
@@ -67,7 +69,7 @@ function ServerRow({ server, status, template }: ServerRowData) {
           </NavLink>
           <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted">
             <span className="truncate">{template?.name ?? server.template_id}</span>
-            {server.is_emulated ? <Tag tone="warn">{emulationLabel(server.emulation_layer)}</Tag> : <Tag>Nativo</Tag>}
+            {server.is_emulated ? <Tag tone="warn">{emulationLabel(server.emulation_layer)}</Tag> : <Tag>{msg().common.native}</Tag>}
           </div>
           <div className="mt-1 md:hidden">
             <StatusBadge tone={status.tone} label={status.label} />
@@ -101,9 +103,9 @@ export function ServerTable({ rows }: { rows: ServerRowData[] }) {
         className={`${GRID_COLUMNS} h-9 px-3.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted`}
         aria-hidden="true"
       >
-        <span>Servidor</span>
-        <span className="hidden md:block">Estado</span>
-        <span className="hidden md:block">Puerto</span>
+        <span>{msg().servers.columnServer}</span>
+        <span className="hidden md:block">{msg().servers.columnStatus}</span>
+        <span className="hidden md:block">{msg().servers.columnPort}</span>
         <span className="hidden md:block">RAM</span>
         <span className="hidden md:block">CPU</span>
         <span className="w-[164px]" />

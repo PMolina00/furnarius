@@ -1,3 +1,4 @@
+import { allMessages, msg } from './i18n';
 import type { StatusTone } from './serverStatus';
 
 export type LogLineKind = 'system' | 'command' | 'error' | 'warn' | 'plain';
@@ -6,7 +7,8 @@ const ERROR_PATTERN = /\b(ERROR|SEVERE|FATAL)\b|Exception/;
 const WARN_PATTERN = /\bWARN(ING)?\b/;
 
 export function classifyLogLine(line: string): LogLineKind {
-  if (line.startsWith('[Sistema]')) return 'system';
+  // Lines written before a language switch keep their original prefix, so every locale's prefix is recognised.
+  if (allMessages().some((messages) => line.startsWith(messages.console.systemPrefix))) return 'system';
   if (line.startsWith('> ')) return 'command';
   if (ERROR_PATTERN.test(line)) return 'error';
   if (WARN_PATTERN.test(line)) return 'warn';
@@ -79,18 +81,19 @@ export function consoleCommandError(command: string): 'too_long' | 'invalid_char
   return null;
 }
 
-const INPUT_ERROR_MESSAGES: Record<ConsoleInputErrorCode, string> = {
-  too_long: `[Sistema] El comando supera el máximo de ${MAX_CONSOLE_COMMAND_BYTES} bytes y no se envió.`,
-  invalid_characters: '[Sistema] El comando contiene caracteres de control y no se envió.',
-  not_enabled:
-    '[Sistema] Este servidor se creó sin entrada de comandos. Vuelve a desplegarlo para poder enviar comandos.',
-  unavailable:
-    '[Sistema] No se pudo entregar el comando. Comprueba que el servidor esté en ejecución e inténtalo de nuevo.',
-};
-
 /** Console line shown to the user when a command was not delivered; an unknown code gets the generic message. */
 export function inputErrorMessage(code: ConsoleInputErrorCode | null): string {
-  return INPUT_ERROR_MESSAGES[code ?? 'unavailable'];
+  const m = msg().console;
+  switch (code) {
+    case 'too_long':
+      return m.tooLong(MAX_CONSOLE_COMMAND_BYTES);
+    case 'invalid_characters':
+      return m.invalidCharacters;
+    case 'not_enabled':
+      return m.notEnabled;
+    default:
+      return m.unavailable;
+  }
 }
 
 /** Whether a closed console should reconnect on its own: not after the output ended, the permission was revoked
@@ -101,26 +104,26 @@ export function shouldAutoReconnect(closeCode: number): boolean {
 
 /** Console line explaining why a console closed without reconnecting. */
 export function closedConsoleMessage(closeCode: number): string {
-  if (closeCode === CLOSE_PERMISSION_REVOKED) return '[Sistema] Ya no tienes permiso para usar la consola.';
-  if (closeCode === CLOSE_MESSAGE_TOO_BIG) {
-    return '[Sistema] La consola se cerró porque se envió un mensaje demasiado grande (máximo 8 KiB). Pulsa "Reconectar" para abrir otra sesión.';
-  }
-  return '[Sistema] El servidor dejó de emitir salida (detenido o eliminado).';
+  const m = msg().console;
+  if (closeCode === CLOSE_PERMISSION_REVOKED) return m.permissionRevoked;
+  if (closeCode === CLOSE_MESSAGE_TOO_BIG) return m.messageTooBig;
+  return m.outputEnded;
 }
 
 export type ConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'ended';
 
 export function connectionBadge(state: ConnectionState, attempt: number): { tone: StatusTone; label: string } {
+  const m = msg().console;
   switch (state) {
     case 'connected':
-      return { tone: 'ok', label: 'Conectado' };
+      return { tone: 'ok', label: m.badgeConnected };
     case 'connecting':
-      return { tone: 'info', label: 'Conectando…' };
+      return { tone: 'info', label: m.badgeConnecting };
     case 'reconnecting':
-      return { tone: 'info', label: `Reconectando · intento ${attempt}` };
+      return { tone: 'info', label: m.badgeReconnecting(attempt) };
     case 'disconnected':
-      return { tone: 'err', label: 'Desconectado' };
+      return { tone: 'err', label: m.badgeDisconnected };
     case 'ended':
-      return { tone: 'idle', label: 'Salida finalizada' };
+      return { tone: 'idle', label: m.badgeEnded };
   }
 }

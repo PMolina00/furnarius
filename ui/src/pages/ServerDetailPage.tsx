@@ -11,6 +11,7 @@ import { ResourcesEditorBody, useResourcesEditor } from '../components/Resources
 import { TabPanel, Tabs } from '../components/Tabs';
 import { useConsoleSession } from '../consoleSession';
 import { cpuPriorityLabel, emulationLabel, formatDate, formatMemory, serverHostPorts } from '../format';
+import { msg } from '../i18n';
 import { navigate, ROUTE_PATHS } from '../router';
 import { runServerAction } from '../serverActions';
 import { exitCodeLabel, resolveServerStatus } from '../serverStatus';
@@ -19,11 +20,14 @@ import type { GameServer } from '../types';
 
 type DetailTab = 'resumen' | 'consola' | 'recursos';
 
-const TABS: { id: DetailTab; label: string }[] = [
-  { id: 'resumen', label: 'Resumen' },
-  { id: 'consola', label: 'Consola' },
-  { id: 'recursos', label: 'Recursos' },
-];
+function detailTabs(): { id: DetailTab; label: string }[] {
+  const m = msg().detail;
+  return [
+    { id: 'resumen', label: m.tabSummary },
+    { id: 'consola', label: m.tabConsole },
+    { id: 'recursos', label: m.tabResources },
+  ];
+}
 
 const TABS_ID = 'server-detail';
 
@@ -31,7 +35,7 @@ function BackLink() {
   return (
     <NavLink
       to={ROUTE_PATHS.servers}
-      ariaLabel="Volver a Servidores"
+      ariaLabel={msg().detail.back}
       className="grid h-8 w-8 place-items-center rounded-field text-fg-2 transition hover:bg-raised hover:text-fg"
     >
       <Icon name="servers" />
@@ -40,10 +44,11 @@ function BackLink() {
 }
 
 function ServerNotFound() {
+  const m = msg().detail;
   return (
-    <EmptyState icon="alert" title="Servidor no encontrado" description="Puede que se haya eliminado o que el enlace sea incorrecto.">
+    <EmptyState icon="alert" title={m.notFoundTitle} description={m.notFoundDescription}>
       <NavLink to={ROUTE_PATHS.servers} className="text-[13px] font-semibold text-accent hover:underline">
-        Volver a Servidores
+        {m.back}
       </NavLink>
     </EmptyState>
   );
@@ -53,18 +58,19 @@ function SummaryTab({ server }: { server: GameServer }) {
   const template = templatesById.value.get(server.template_id);
   const status = resolveServerStatus(server, pendingActions.value[server.uuid]);
   const hostPorts = serverHostPorts(server, template?.ports[0]?.protocol);
+  const m = msg().detail;
 
   return (
     <div className="grid gap-3 p-4 md:px-6 md:py-5 lg:grid-cols-3">
-      <InfoCard title="Estado" icon="info">
-        <InfoRow label="Estado">
+      <InfoCard title={m.cardStatus} icon="info">
+        <InfoRow label={m.status}>
           <StatusBadge tone={status.tone} label={status.label} />
         </InfoRow>
-        <InfoRow label="Último código de salida">{exitCodeLabel(server)}</InfoRow>
-        <InfoRow label="Ejecución">{server.is_emulated ? emulationLabel(server.emulation_layer) : 'Nativo'}</InfoRow>
+        <InfoRow label={m.lastExitCode}>{exitCodeLabel(server)}</InfoRow>
+        <InfoRow label={m.execution}>{server.is_emulated ? emulationLabel(server.emulation_layer) : msg().common.native}</InfoRow>
       </InfoCard>
-      <InfoCard title="Recursos" icon="sliders">
-        <InfoRow label="Puertos">
+      <InfoCard title={m.cardResources} icon="sliders">
+        <InfoRow label={m.ports}>
           {hostPorts.map(({ port, protocol }) => (protocol ? `:${port}/${protocol}` : `:${port}`)).join(' · ')}
         </InfoRow>
         <InfoRow label="RAM">{formatMemory(server.memory_mb)}</InfoRow>
@@ -72,10 +78,10 @@ function SummaryTab({ server }: { server: GameServer }) {
           {cpuPriorityLabel(server.cpu_shares)} · {server.cpu_shares}
         </InfoRow>
       </InfoCard>
-      <InfoCard title="Instancia" icon="box">
-        <InfoRow label="Plantilla">{template?.name ?? server.template_id}</InfoRow>
+      <InfoCard title={m.cardInstance} icon="box">
+        <InfoRow label={m.template}>{template?.name ?? server.template_id}</InfoRow>
         <InfoRow label="UUID">{server.uuid}</InfoRow>
-        <InfoRow label="Creado">{formatDate(server.created_at)}</InfoRow>
+        <InfoRow label={m.created}>{formatDate(server.created_at)}</InfoRow>
       </InfoCard>
     </div>
   );
@@ -101,7 +107,7 @@ function ResourcesTab({ server }: { server: GameServer }) {
       <ResourcesEditorBody editor={editor} idPrefix="detail" />
       <div>
         <Button variant="primary" type="submit" busy={editor.saving} disabled={editor.saving || !editor.changes}>
-          Guardar
+          {msg().detail.save}
         </Button>
       </div>
     </form>
@@ -117,27 +123,28 @@ function ServerActions({ server }: { server: GameServer }) {
       navigate(ROUTE_PATHS.servers);
     }
   };
+  const m = msg().actions;
 
   return (
     <>
       {server.running ? (
         <>
           <Button icon="stop" disabled={status.busy} onClick={() => run('stop')}>
-            Detener
+            {m.stop}
           </Button>
           <Button icon="restart" disabled={status.busy} onClick={() => run('restart')}>
-            Reiniciar
+            {m.restart}
           </Button>
         </>
       ) : (
         <Button variant="primary" icon="play" disabled={status.busy} onClick={() => run('start')}>
-          Iniciar
+          {m.start}
         </Button>
       )}
       {/* Mirrors the server-side DeleteServer permission (admins only); hiding it is UX, the API enforces it. */}
       {isAdmin.value && (
         <Button variant="danger" icon="trash" disabled={status.busy} onClick={() => run('delete')}>
-          Eliminar
+          {m.delete}
         </Button>
       )}
     </>
@@ -155,7 +162,7 @@ export function ServerDetailPage({ uuid }: { uuid: string }) {
   }, [uuid]);
 
   if (!server) {
-    return isLoadingServers.value ? <p className="py-16 text-center text-sm text-muted">Cargando servidor…</p> : <ServerNotFound />;
+    return isLoadingServers.value ? <p className="py-16 text-center text-sm text-muted">{msg().detail.loading}</p> : <ServerNotFound />;
   }
 
   return (
@@ -170,7 +177,7 @@ export function ServerDetailPage({ uuid }: { uuid: string }) {
           </>
         }
       />
-      <Tabs idPrefix={TABS_ID} tabs={TABS} selected={tab} onSelect={setTab} ariaLabel="Secciones del servidor" />
+      <Tabs idPrefix={TABS_ID} tabs={detailTabs()} selected={tab} onSelect={setTab} ariaLabel={msg().detail.sections} />
       <TabPanel idPrefix={TABS_ID} id={tab}>
         {tab === 'resumen' && <SummaryTab server={server} />}
         {tab === 'consola' && <ConsoleTab server={server} />}

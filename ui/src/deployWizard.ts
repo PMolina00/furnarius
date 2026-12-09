@@ -1,16 +1,23 @@
 import { ApiError } from './api';
 import { errorMessage } from './format';
+import { msg } from './i18n';
 import { memoryError } from './resources';
 import type { CreateServerPayload, EnvVariable, GameTemplate } from './types';
 
 export const DEPLOY_STEPS = ['game', 'resources', 'review'] as const;
 export type DeployStep = (typeof DEPLOY_STEPS)[number];
 
-export const DEPLOY_STEP_LABELS: Record<DeployStep, string> = {
-  game: 'Juego',
-  resources: 'Recursos',
-  review: 'Revisión',
-};
+export function deployStepLabel(step: DeployStep): string {
+  const m = msg().deploy;
+  switch (step) {
+    case 'game':
+      return m.stepGame;
+    case 'resources':
+      return m.stepResources;
+    case 'review':
+      return m.stepReview;
+  }
+}
 
 export interface DeployDraft {
   templateId: string;
@@ -55,18 +62,18 @@ const MAX_SERVER_NAME_CHARS = 64;
 
 export function serverNameError(name: string): string | undefined {
   const trimmed = name.trim();
-  if (!trimmed) return 'Ponle un nombre a la instancia.';
-  if ([...trimmed].length > MAX_SERVER_NAME_CHARS) return `Máximo ${MAX_SERVER_NAME_CHARS} caracteres.`;
-  if (/\p{Cc}/u.test(trimmed)) return 'El nombre no puede contener caracteres de control.';
+  if (!trimmed) return msg().deploy.nameMissing;
+  if ([...trimmed].length > MAX_SERVER_NAME_CHARS) return msg().common.maxChars(MAX_SERVER_NAME_CHARS);
+  if (/\p{Cc}/u.test(trimmed)) return msg().deploy.nameControlChars;
   return undefined;
 }
 
 export function portError(port: number): string | undefined {
-  return Number.isInteger(port) && port >= 1 && port <= MAX_PORT ? undefined : `Usa un puerto entre 1 y ${MAX_PORT}.`;
+  return Number.isInteger(port) && port >= 1 && port <= MAX_PORT ? undefined : msg().deploy.portRange(MAX_PORT);
 }
 
 export function defaultName(template: GameTemplate): string {
-  return `Mi Servidor de ${template.name}`;
+  return msg().deploy.defaultName(template.name);
 }
 
 export function draftForTemplate(template: GameTemplate): DeployDraft {
@@ -112,12 +119,12 @@ export function userSuppliedVariables(template: GameTemplate): Array<[string, En
 
 export function envValueError(value: string, variable: EnvVariable): string | undefined {
   if (isAgreement(variable)) {
-    return value === AGREEMENT_ACCEPTED ? undefined : 'Tienes que leer y aceptar el acuerdo para desplegar este juego.';
+    return value === AGREEMENT_ACCEPTED ? undefined : msg().deploy.agreementRequired;
   }
-  if (value.trim() === '') return variable.required ? 'Este campo es obligatorio.' : undefined;
+  if (value.trim() === '') return variable.required ? msg().common.required : undefined;
   // Code points, like the backend counts characters.
   if (variable.min_length !== undefined && [...value].length < variable.min_length) {
-    return `Mínimo ${variable.min_length} caracteres.`;
+    return msg().common.minChars(variable.min_length);
   }
   return undefined;
 }
@@ -125,11 +132,11 @@ export function envValueError(value: string, variable: EnvVariable): string | un
 export function stepErrors(step: DeployStep, draft: DeployDraft, template: GameTemplate | undefined): DeployErrors {
   const errors: DeployErrors = {};
   if (step === 'game' || step === 'review') {
-    if (!template) errors.template = 'Elige una plantilla.';
+    if (!template) errors.template = msg().deploy.chooseTemplate;
     const nameProblem = serverNameError(draft.name);
     if (nameProblem) errors.name = nameProblem;
     if (template) {
-      if (template.ports.length === 0) errors.template = 'Esta plantilla no declara puertos.';
+      if (template.ports.length === 0) errors.template = msg().deploy.noPorts;
       for (const [key, variable] of userSuppliedVariables(template)) {
         const problem = envValueError(draft.environment[key] ?? '', variable);
         if (problem) errors[envField(key)] = problem;
@@ -163,7 +170,7 @@ export function previousStep(step: DeployStep): DeployStep | null {
   return DEPLOY_STEPS[DEPLOY_STEPS.indexOf(step) - 1] ?? null;
 }
 
-/** Only earlier steps are reachable by clicking the indicator; later ones need validation through "Siguiente". */
+/** Only earlier steps are reachable by clicking the indicator; later ones need validation through "Next". */
 export function canJumpTo(target: DeployStep, current: DeployStep): boolean {
   return DEPLOY_STEPS.indexOf(target) < DEPLOY_STEPS.indexOf(current);
 }
@@ -190,21 +197,22 @@ export interface DeployFailure {
 
 /** Places a deploy error on the step that can fix it. */
 export function deployFailure(error: unknown, port: number): DeployFailure {
-  const detail = errorMessage(error, 'error desconocido');
+  const m = msg().deploy;
+  const detail = errorMessage(error, msg().common.unknownError);
   if (error instanceof ApiError) {
     switch (error.status) {
       case 409:
-        return { step: 'resources', field: 'port', message: `El puerto ${port} ya lo usa otro servidor.` };
+        return { step: 'resources', field: 'port', message: m.portInUse(port) };
       case 404:
-        return { step: 'game', field: 'template', message: 'La plantilla ya no existe. Elige otra.' };
+        return { step: 'game', field: 'template', message: m.templateGone };
       case 403:
-        return { step: 'review', message: 'Tu rol no permite crear servidores.' };
+        return { step: 'review', message: m.roleForbidden };
       case 502:
       case 504:
-        return { step: 'review', message: `Docker no pudo crear el contenedor: ${detail}` };
+        return { step: 'review', message: m.dockerFailed(detail) };
       case 400:
-        return { step: 'review', message: `El panel rechazó los datos: ${detail}` };
+        return { step: 'review', message: m.rejected(detail) };
     }
   }
-  return { step: 'review', message: `No se pudo crear el servidor: ${detail}` };
+  return { step: 'review', message: m.createFailed(detail) };
 }

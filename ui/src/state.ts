@@ -1,6 +1,7 @@
 import { computed, signal } from '@preact/signals';
 import { api, getStoredToken, onSessionExpired, setStoredToken } from './api';
 import { showToast } from './feedback';
+import { msg } from './i18n';
 import type { ServerAction } from './serverStatus';
 import type {
   GameServer,
@@ -93,7 +94,7 @@ function expireSession(): void {
   // Parallel requests can all answer 401; only the first one still sees a session to end.
   if (!authToken.value) return;
   logout();
-  showToast('error', 'Sesión expirada', 'Inicia sesión de nuevo.');
+  showToast('error', msg().session.expiredTitle, msg().session.expiredDetail);
 }
 
 onSessionExpired(expireSession);

@@ -311,8 +311,8 @@ A change is done when **all** of these are true:
 ## 10. Language policy
 
 - **Code** (identifiers, comments, commit messages, log messages) is written in **English**.
-- **User-facing documentation** may be in Spanish or English. The main README is in Spanish.
-- **UI text** lives in the UI code and is currently in Spanish; internationalization is on the roadmap.
+- **Documentation** (README, `docs/`, code comments) is written in **English**. The Spanish contributing and AI-policy sections of the README are kept as a courtesy translation.
+- **UI text** is **English by default with a Spanish locale**. Every user-visible string (labels, `aria-label`s, titles, placeholders, toasts, validation messages) lives in `ui/src/i18n/en.ts` and `ui/src/i18n/es.ts`, never inline in components. A new UI string MUST be added to both locales; the type check fails when one is missing. Dates and numbers are formatted with `Intl` using the active locale.
 - **Conversations** with maintainers, in issues or with AI assistants can happen in Spanish or English. AI assistants SHOULD answer in the language the contributor uses.
 
 ---

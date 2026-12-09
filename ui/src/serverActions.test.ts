@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 async function loadDeletionToast() {
   vi.resetModules();
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
+  // Fresh modules start in the browser language; the expected strings below are the Spanish ones.
+  (await import('./i18n')).locale.value = 'es';
   return (await import('./serverActions')).deletionToast;
 }
 

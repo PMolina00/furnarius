@@ -1,9 +1,11 @@
 import { roleLabel } from '../format';
+import { msg } from '../i18n';
 import { currentPath, matchRoute, navSection, ROUTE_PATHS, type RouteName } from '../router';
 import { currentUser, healthInfo, isAdmin, logout, servers, systemInfo, templates } from '../state';
 import { StatusBadge } from './Badges';
 import { IconButton } from './Button';
 import { Icon, type IconName } from './Icon';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { NavLink } from './NavLink';
 
 interface NavItem {
@@ -14,12 +16,13 @@ interface NavItem {
 }
 
 function getNavItems(): NavItem[] {
+  const m = msg().nav;
   const items: NavItem[] = [
-    { route: 'servers', label: 'Servidores', icon: 'servers', count: servers.value.length },
-    { route: 'templates', label: 'Plantillas', icon: 'templates', count: templates.value.length },
+    { route: 'servers', label: m.servers, icon: 'servers', count: servers.value.length },
+    { route: 'templates', label: m.templates, icon: 'templates', count: templates.value.length },
   ];
-  if (isAdmin.value) items.push({ route: 'users', label: 'Usuarios', icon: 'users' });
-  items.push({ route: 'system', label: 'Sistema', icon: 'system' });
+  if (isAdmin.value) items.push({ route: 'users', label: m.users, icon: 'users' });
+  items.push({ route: 'system', label: m.system, icon: 'system' });
   return items;
 }
 
@@ -45,21 +48,22 @@ function HealthCard() {
   const health = healthInfo.value;
   const docker = systemInfo.value?.docker;
   const dockerConnected = docker?.connected ?? false;
+  const m = msg().nav;
 
   return (
     <div className="mb-2 grid gap-2 rounded-card border border-line-soft p-2.5 text-xs">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-muted">Daemon</span>
+        <span className="text-muted">{m.daemon}</span>
         {health ? (
-          <StatusBadge tone={health.status === 'healthy' ? 'ok' : 'warn'} label={health.status === 'healthy' ? 'En línea' : 'Degradado'} />
+          <StatusBadge tone={health.status === 'healthy' ? 'ok' : 'warn'} label={health.status === 'healthy' ? m.online : m.degraded} />
         ) : (
-          <StatusBadge tone="err" label="Sin respuesta" />
+          <StatusBadge tone="err" label={m.noResponse} />
         )}
       </div>
       <div className="flex items-center justify-between gap-2">
         <span className="text-muted">Docker</span>
         <span className={`truncate font-mono text-[11px] ${dockerConnected ? 'text-ok' : 'text-warn'}`}>
-          {dockerConnected ? `v${docker?.version ?? '?'}` : 'sin conexión'}
+          {dockerConnected ? `v${docker?.version ?? '?'}` : m.disconnected}
         </span>
       </div>
     </div>
@@ -76,7 +80,7 @@ function UserRow() {
       <NavLink
         to={ROUTE_PATHS.account}
         active={active}
-        ariaLabel="Mi cuenta"
+        ariaLabel={msg().nav.myAccount}
         className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-field px-2 py-1.5 transition hover:bg-raised ${active ? 'bg-raised' : ''}`}
       >
         <span className="grid h-7 w-7 flex-none place-items-center rounded-full bg-line text-[10.5px] font-bold uppercase text-fg-2">
@@ -87,7 +91,7 @@ function UserRow() {
           <span className="block text-[11px] text-muted">{roleLabel(user.role)}</span>
         </span>
       </NavLink>
-      <IconButton icon="logout" label="Cerrar sesión" onClick={logout} />
+      <IconButton icon="logout" label={msg().nav.logout} onClick={logout} />
     </div>
   );
 }
@@ -96,7 +100,7 @@ export function Sidebar() {
   const activeRoute = getActiveRoute();
 
   return (
-    <nav aria-label="Principal" className="hidden w-[220px] flex-none flex-col gap-0.5 border-r border-line-soft bg-sunken px-2.5 py-3.5 md:flex">
+    <nav aria-label={msg().nav.main} className="hidden w-[220px] flex-none flex-col gap-0.5 border-r border-line-soft bg-sunken px-2.5 py-3.5 md:flex">
       <Brand />
       {getNavItems().map((item) => {
         const active = activeRoute === item.route;
@@ -116,6 +120,7 @@ export function Sidebar() {
         );
       })}
       <div className="flex-1" />
+      <LanguageSwitcher className="mb-2 justify-between px-1" />
       <HealthCard />
       <UserRow />
     </nav>
@@ -124,11 +129,11 @@ export function Sidebar() {
 
 export function MobileNav() {
   const activeRoute = getActiveRoute();
-  const items: NavItem[] = [...getNavItems(), { route: 'account', label: 'Cuenta', icon: 'key' }];
+  const items: NavItem[] = [...getNavItems(), { route: 'account', label: msg().nav.account, icon: 'key' }];
 
   return (
     <nav
-      aria-label="Principal"
+      aria-label={msg().nav.main}
       className="fixed inset-x-0 bottom-0 z-40 grid border-t border-line-soft bg-sunken pb-[env(safe-area-inset-bottom)] md:hidden"
       style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
     >

@@ -72,7 +72,7 @@ the template invalid. Containers created by earlier versions keep their settings
 ## Environment variables
 
 `default` is optional; a `required` variable without a `default` must be provided by the user when deploying (the
-wizard asks for it in the "Game" step, labelled «Juego» while the UI is Spanish-only). `min_length` is validated by the server, in characters, and `secret` only
+wizard asks for it in the "Game" step). `min_length` is validated by the server, in characters, and `secret` only
 tells the UI to hide the value. `agreement_url` (an `https://` link) marks the variable as the acceptance of a
 third-party agreement, such as a game EULA: the wizard shows it as an unticked checkbox linking to the agreement,
 and the server only accepts the deploy if the user explicitly sends `TRUE` (a template `default` never counts as
@@ -95,7 +95,7 @@ server is responsible for complying with the license of each game and image.
 If Docker cannot remove the container, the server is not deleted and the error is shown (retry once Docker
 answers). If saving a freshly deployed server fails, its container is removed so it does not keep ports busy.
 
-The delete dialog offers an "Also delete world data" checkbox («Borrar también los datos del mundo»), unticked by default. Without it, the container is
+The delete dialog offers an "Also delete the world data" checkbox, unticked by default. Without it, the container is
 removed but its anonymous Docker volumes (where images such as Minecraft keep the world, usually under
 `/var/lib/docker/volumes/<id>/_data`) are kept. With it, they are removed together with the container and the action
 is permanent; if the container no longer existed in Docker there is nothing to delete that way and the UI says so.

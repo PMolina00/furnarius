@@ -4,6 +4,7 @@ import { Button } from '../components/Button';
 import { InfoCard, InfoRow } from '../components/InfoCard';
 import { PageHeader } from '../components/PageHeader';
 import { archLabel } from '../format';
+import { msg } from '../i18n';
 import { healthInfo, refreshSystem, systemInfo } from '../state';
 
 export function SystemPage() {
@@ -11,6 +12,7 @@ export function SystemPage() {
   const health = healthInfo.value;
   const docker = system?.docker;
   const [refreshing, setRefreshing] = useState(false);
+  const m = msg().system;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -21,41 +23,41 @@ export function SystemPage() {
   return (
     <>
       <PageHeader
-        title="Sistema"
-        subtitle="Host, motor Docker y versión del panel"
+        title={m.title}
+        subtitle={m.subtitle}
         actions={
           <Button icon="restart" busy={refreshing} onClick={refresh}>
-            Actualizar
+            {m.refresh}
           </Button>
         }
       />
       <div className="grid gap-3 p-4 md:px-6 md:py-5 lg:grid-cols-3">
-        <InfoCard title="Host" icon="system">
-          <InfoRow label="Arquitectura">{archLabel(system?.host_arch)}</InfoRow>
+        <InfoCard title={m.host} icon="system">
+          <InfoRow label={m.architecture}>{archLabel(system?.host_arch)}</InfoRow>
           <InfoRow label="Kernel">{system?.kernel_arch ?? '—'}</InfoRow>
-          <InfoRow label="Sistema operativo">{system?.os ?? '—'}</InfoRow>
-          <InfoRow label="Emulación x86_64">{system?.x86_emulation_supported ? 'FEX-Emu disponible' : 'No necesaria'}</InfoRow>
+          <InfoRow label={m.os}>{system?.os ?? '—'}</InfoRow>
+          <InfoRow label={m.emulation}>{system?.x86_emulation_supported ? m.fexAvailable : m.notNeeded}</InfoRow>
         </InfoCard>
 
         <InfoCard title="Docker" icon="box">
-          <InfoRow label="Estado">
-            {docker?.connected ? <StatusBadge tone="ok" label="Conectado" /> : <StatusBadge tone="warn" label="Sin conexión" />}
+          <InfoRow label={m.status}>
+            {docker?.connected ? <StatusBadge tone="ok" label={m.connected} /> : <StatusBadge tone="warn" label={m.disconnected} />}
           </InfoRow>
-          <InfoRow label="Versión">{docker?.version ?? '—'}</InfoRow>
+          <InfoRow label={m.version}>{docker?.version ?? '—'}</InfoRow>
           <InfoRow label="API">{docker?.api_version ?? '—'}</InfoRow>
-          <InfoRow label="Plataforma">{docker?.os ? `${docker.os}/${docker.arch ?? '?'}` : '—'}</InfoRow>
-          {docker?.error && <InfoRow label="Error">{docker.error}</InfoRow>}
+          <InfoRow label={m.platform}>{docker?.os ? `${docker.os}/${docker.arch ?? '?'}` : '—'}</InfoRow>
+          {docker?.error && <InfoRow label={m.error}>{docker.error}</InfoRow>}
         </InfoCard>
 
-        <InfoCard title="Panel" icon="servers">
+        <InfoCard title={m.panel} icon="servers">
           <InfoRow label="Daemon">
             {health ? (
-              <StatusBadge tone={health.status === 'healthy' ? 'ok' : 'warn'} label={health.status === 'healthy' ? 'Saludable' : 'Degradado'} />
+              <StatusBadge tone={health.status === 'healthy' ? 'ok' : 'warn'} label={health.status === 'healthy' ? m.healthy : m.degraded} />
             ) : (
-              <StatusBadge tone="err" label="Sin respuesta" />
+              <StatusBadge tone="err" label={m.noResponse} />
             )}
           </InfoRow>
-          <InfoRow label="Versión de la UI">{__APP_VERSION__}</InfoRow>
+          <InfoRow label={m.uiVersion}>{__APP_VERSION__}</InfoRow>
         </InfoCard>
       </div>
     </>

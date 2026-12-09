@@ -1,10 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import {
   AGREEMENT_ACCEPTED,
-  DEPLOY_STEP_LABELS,
   DEPLOY_STEPS,
   canJumpTo,
   deployFieldId,
+  deployStepLabel,
   envField,
   isAgreement,
   userSuppliedVariables,
@@ -13,6 +13,7 @@ import {
   type DeployStep,
 } from '../deployWizard';
 import { additionalPortsHint, archLabel, cpuPriorityLabel, emulationLabel, formatMemory } from '../format';
+import { msg } from '../i18n';
 import { systemInfo } from '../state';
 import type { CreateServerPayload, EnvVariable, GameTemplate, ResolvedTemplateView } from '../types';
 import { Field, inputClasses } from './Field';
@@ -26,7 +27,7 @@ export const STEP_HEADING_ID = 'deploy-step-heading';
 function portHint(template: GameTemplate | undefined): string | undefined {
   const primary = template?.ports[0];
   if (!template || !primary) return undefined;
-  return [`Protocolo ${primary.protocol.toUpperCase()}`, additionalPortsHint(template.ports.length)]
+  return [msg().wizard.protocol(primary.protocol.toUpperCase()), additionalPortsHint(template.ports.length)]
     .filter((part): part is string => part !== undefined)
     .join(' · ');
 }
@@ -48,7 +49,7 @@ interface DeployStepIndicatorProps {
 
 export function DeployStepIndicator({ current, disabled, onJump }: DeployStepIndicatorProps) {
   return (
-    <ol aria-label="Pasos del despliegue" className="mb-4 flex items-center gap-2 text-xs">
+    <ol aria-label={msg().wizard.steps} className="mb-4 flex items-center gap-2 text-xs">
       {DEPLOY_STEPS.map((step, index) => {
         const isCurrent = step === current;
         const isDone = canJumpTo(step, current);
@@ -62,9 +63,9 @@ export function DeployStepIndicator({ current, disabled, onJump }: DeployStepInd
               {isDone ? <Icon name="check" className="h-3 w-3" /> : index + 1}
             </span>
             <span className={isCurrent ? 'font-semibold text-fg' : isDone ? 'text-fg-2' : 'text-muted'}>
-              {DEPLOY_STEP_LABELS[step]}
+              {deployStepLabel(step)}
             </span>
-            {isDone && <span className="sr-only">(completado)</span>}
+            {isDone && <span className="sr-only">{msg().wizard.completed}</span>}
           </>
         );
         return (
@@ -90,15 +91,16 @@ export function DeployStepIndicator({ current, disabled, onJump }: DeployStepInd
 
 function ArchitectureNotice({ resolved }: { resolved: ResolvedTemplateView }) {
   const hostArch = archLabel(systemInfo.value?.host_arch);
+  const m = msg().wizard;
   return resolved.is_emulated ? (
     <div className="flex gap-2.5 rounded-card border border-warn/35 bg-warn/5 p-3 text-xs leading-relaxed text-fg-2">
       <Icon name="alert" className="mt-0.5 h-4 w-4 text-warn" />
-      <div>
+      <div className="min-w-0">
         <p className="font-semibold text-warn">
-          Se ejecuta con {emulationLabel(resolved.emulation_layer)} sobre {hostArch}
-          {resolved.tso_weakened && ' · TSO relajado'}
+          {m.emulatedOn(emulationLabel(resolved.emulation_layer), hostArch)}
+          {resolved.tso_weakened && m.tsoRelaxed}
         </p>
-        <p>La imagen es x86_64: funciona emulada y usa más CPU que una imagen nativa.</p>
+        <p>{m.emulatedNote}</p>
         <p className="mt-1 truncate font-mono text-[11px] text-muted">{resolved.active_docker_image}</p>
       </div>
     </div>
@@ -106,7 +108,7 @@ function ArchitectureNotice({ resolved }: { resolved: ResolvedTemplateView }) {
     <div className="flex gap-2.5 rounded-card border border-ok/30 bg-ok/5 p-3 text-xs leading-relaxed text-fg-2">
       <Icon name="check" className="mt-0.5 h-4 w-4 text-ok" />
       <div className="min-w-0">
-        <p className="font-semibold text-ok">Ejecución nativa en {hostArch}</p>
+        <p className="font-semibold text-ok">{m.nativeOn(hostArch)}</p>
         <p className="truncate font-mono text-[11px] text-muted">{resolved.active_docker_image}</p>
       </div>
     </div>
@@ -146,7 +148,7 @@ function AgreementField({ envKey, variable, accepted, error, onChange }: Agreeme
           rel="noopener noreferrer"
           className="ml-6 text-[11.5px] text-accent underline"
         >
-          Leer el acuerdo (se abre en otra pestaña)
+          {msg().wizard.readAgreement}
         </a>
       )}
       {error && (
@@ -172,8 +174,8 @@ export function GameStep({ templates, draft, errors, resolved, onTemplateChange,
   const template = templates.find((candidate) => candidate.id === draft.templateId);
   return (
     <>
-      <StepHeading>Elige el juego</StepHeading>
-      <Field htmlFor={deployFieldId('template')} label="Plantilla" error={errors.template}>
+      <StepHeading>{msg().wizard.chooseGame}</StepHeading>
+      <Field htmlFor={deployFieldId('template')} label={msg().wizard.template} error={errors.template}>
         <select
           id={deployFieldId('template')}
           value={draft.templateId}
@@ -188,7 +190,7 @@ export function GameStep({ templates, draft, errors, resolved, onTemplateChange,
         </select>
       </Field>
       {resolved && <ArchitectureNotice resolved={resolved} />}
-      <Field htmlFor={deployFieldId('name')} label="Nombre de la instancia" error={errors.name}>
+      <Field htmlFor={deployFieldId('name')} label={msg().wizard.instanceName} error={errors.name}>
         <input
           id={deployFieldId('name')}
           value={draft.name}
@@ -236,8 +238,8 @@ interface ResourcesStepProps {
 export function ResourcesStep({ template, draft, errors, onPortChange, onMemoryChange, onCpuChange }: ResourcesStepProps) {
   return (
     <>
-      <StepHeading>Puerto y recursos</StepHeading>
-      <Field htmlFor={deployFieldId('port')} label="Puerto del host" error={errors.port} hint={portHint(template)}>
+      <StepHeading>{msg().wizard.portAndResources}</StepHeading>
+      <Field htmlFor={deployFieldId('port')} label={msg().wizard.hostPort} error={errors.port} hint={portHint(template)}>
         <input
           id={deployFieldId('port')}
           type="number"
@@ -268,21 +270,22 @@ interface ReviewStepProps {
 
 export function ReviewStep({ payload, template, resolved }: ReviewStepProps) {
   const hint = portHint(template);
+  const m = msg().wizard;
   return (
     <>
-      <StepHeading>Revisa antes de crear</StepHeading>
-      <InfoCard title="Resumen" icon="info">
-        <InfoRow label="Plantilla">
+      <StepHeading>{m.reviewHeading}</StepHeading>
+      <InfoCard title={m.summary} icon="info">
+        <InfoRow label={m.template}>
           {template?.name} ({payload.template_id})
         </InfoRow>
-        {resolved && <InfoRow label="Imagen">{resolved.active_docker_image}</InfoRow>}
+        {resolved && <InfoRow label={m.image}>{resolved.active_docker_image}</InfoRow>}
         {resolved && (
-          <InfoRow label="Ejecución">
-            {resolved.is_emulated ? `Emulada (${emulationLabel(resolved.emulation_layer)})` : 'Nativa'}
+          <InfoRow label={m.execution}>
+            {resolved.is_emulated ? m.emulated(emulationLabel(resolved.emulation_layer)) : m.native}
           </InfoRow>
         )}
-        <InfoRow label="Nombre">{payload.name}</InfoRow>
-        <InfoRow label="Puerto del host">
+        <InfoRow label={m.name}>{payload.name}</InfoRow>
+        <InfoRow label={m.hostPort}>
           {payload.port}
           {hint && ` · ${hint}`}
         </InfoRow>
@@ -295,15 +298,15 @@ export function ReviewStep({ payload, template, resolved }: ReviewStepProps) {
             <InfoRow key={key} label={key}>
               {isAgreement(variable)
                 ? payload.environment?.[key] === AGREEMENT_ACCEPTED
-                  ? 'Aceptado'
-                  : 'Sin aceptar'
+                  ? m.accepted
+                  : m.notAccepted
                 : variable.secret
                   ? '••••••'
                   : (payload.environment?.[key] ?? '')}
             </InfoRow>
           ))}
       </InfoCard>
-      <p className="text-xs text-muted">Las demás variables de entorno usan los valores por defecto de la plantilla.</p>
+      <p className="text-xs text-muted">{m.otherVariables}</p>
     </>
   );
 }

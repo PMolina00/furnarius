@@ -45,7 +45,7 @@ Main features:
 * 📊 **Hard resource limits** on every container (memory, CPU shares, process count) and hardened containers (no privileged mode, minimal capabilities, `no-new-privileges`).
 * ⚡ **Live console over WebSocket** with binary streaming, heartbeats and automatic reconnection; commands you type go to the game's stdin.
 * 🔄 **State synced with Docker in real time** through its event stream (no polling): crashes, restarts and changes made outside Furnarius show up in the panel, with the exit code.
-* 🖥️ **Web panel:** dark theme, side navigation, clear statuses, filters, deploy wizard and mobile layout. The UI is currently in Spanish; English is on the [roadmap](#project-status).
+* 🖥️ **Web panel:** dark theme, side navigation, clear statuses, filters, deploy wizard and mobile layout. The UI is in **English** by default and also available in **Spanish**: it follows the browser language and can be switched from the login screen, the sidebar or the account page.
 
 > **Why "Furnarius"?** *Furnarius* is the genus of the rufous hornero, a South American bird much loved in Argentina that builds solid, oven-shaped mud nests. That is what this project aims to be: light, sturdy and a good home for every server.
 >
@@ -117,7 +117,7 @@ On Windows use `.\target\release\furnarius.exe` and, for `--stdin`, `'your-long-
 
 Then open <http://localhost:8080>. On first start the `admin` password is **not printed**: it is written to `data/initial_credentials.txt` with mode `0600` (Linux/macOS; on Windows the file inherits the permissions of `data/`). Log in, change it and delete the file; while it exists Furnarius warns on every start. A password passed as an argument (`reset-password secret`) is rejected so it never lands in the shell history. Either way, the `admin` account gets the administrator role back.
 
-In the panel, **Deploy server** opens a three-step wizard (game → resources → review). Each server has a detail page with its live console, resources (memory and CPU can be changed on a running server) and start/stop/restart/delete actions.
+In the panel, **New server** opens a three-step wizard (game → resources → review). Each server has a detail page with its live console, resources (memory and CPU can be changed on a running server) and start/stop/restart/delete actions.
 
 Everything is configured through environment variables (`BIND_ADDRESS`, `PORT`, `DATABASE_URL`, `TEMPLATES_DIR`, `JWT_SECRET`, `ADMIN_PASSWORD`, `RUST_LOG`); see [docs/configuration.md](docs/configuration.md).
 
@@ -202,7 +202,7 @@ flowchart LR
 
 - [ ] External security audit.
 - [ ] Test coverage ≥ 80 % and E2E with Playwright.
-- [ ] UI in Spanish and English.
+- [x] UI in English and Spanish.
 - [ ] Complete documentation and a version support policy.
 
 ### 🔭 Future (exploration)

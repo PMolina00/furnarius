@@ -1,3 +1,4 @@
+import { msg } from '../i18n';
 import { resourcesActiveServer } from '../state';
 import { Button } from './Button';
 import { Modal } from './Modal';
@@ -17,17 +18,17 @@ export function EditResourcesModal() {
 
   return (
     <Modal
-      title={`Editar recursos · ${server.name}`}
-      description="Los límites se aplican al contenedor sin recrearlo; si está detenido, al próximo inicio."
+      title={msg().resources.editTitle(server.name)}
+      description={msg().resources.editDescription}
       width="lg"
       onClose={closeModal}
       footer={
         <>
           <Button variant="ghost" onClick={closeModal}>
-            Cancelar
+            {msg().common.cancel}
           </Button>
           <Button variant="primary" type="submit" form={FORM_ID} busy={editor.saving} disabled={editor.saving || !editor.changes}>
-            Guardar
+            {msg().resources.save}
           </Button>
         </>
       }
