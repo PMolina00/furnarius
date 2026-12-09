@@ -981,7 +981,7 @@ mod tests {
                 tso_weakened: false,
                 hardening: ContainerHardening {
                     extra_capabilities: &[],
-                    pids_limit: Default::default(),
+                    pids_limit: crate::templates::model::PidsLimit::default(),
                 },
                 stop_timeout: StopTimeout::default(),
             })

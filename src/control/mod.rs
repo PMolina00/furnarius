@@ -10,13 +10,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rand_core::{OsRng, RngCore};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::watch;
 use tracing::{debug, warn};
 
 use crate::auth::private_file::write_private_file;
-use crate::auth::secret::encode_hex;
+use crate::auth::secret::random_hex;
 use crate::error::AppError;
 
 #[cfg(unix)]
@@ -82,14 +81,11 @@ pub struct ControlCredentials {
 impl ControlCredentials {
     /// A fresh endpoint and token for a new daemon run.
     pub fn generate() -> Result<Self, AppError> {
-        let mut token = [0u8; TOKEN_BYTES];
-        // `try_fill_bytes` instead of `fill_bytes`, which panics if the OS RNG fails (rules.md §2.1).
-        OsRng
-            .try_fill_bytes(&mut token)
+        let token = random_hex::<TOKEN_BYTES>()
             .map_err(|err| AppError::Config(format!("Cannot generate the control token: {err}")))?;
         Ok(Self {
             endpoint: transport::new_endpoint()?,
-            token: encode_hex(&token),
+            token,
         })
     }
 

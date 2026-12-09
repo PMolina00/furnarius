@@ -200,6 +200,14 @@ pub(crate) fn encode_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// `N` bytes from the OS RNG as lowercase hex. Uses `try_fill_bytes` because `fill_bytes` panics if the OS RNG
+/// fails (rules.md §2.1); callers decide how the failure surfaces.
+pub(crate) fn random_hex<const N: usize>() -> Result<String, rand_core::Error> {
+    let mut bytes = [0u8; N];
+    OsRng.try_fill_bytes(&mut bytes)?;
+    Ok(encode_hex(&bytes))
+}
+
 fn decode_hex(text: &str) -> Option<Vec<u8>> {
     // Checked up front because `u8::from_str_radix` accepts a leading `+` ("+f" would otherwise decode).
     if text.is_empty()
@@ -418,7 +426,7 @@ mod tests {
         assert!(verify_jwt(&token_signed_with(&[9u8; 64]), &keys).is_err());
     }
 
-    /// Regression for finding 1: the old code fell back to a public constant, so tokens forged with it were
+    /// Regression: the old code fell back to a public constant, so tokens forged with it were
     /// accepted by any deployment without `JWT_SECRET`.
     #[test]
     fn regression_legacy_constant_token_is_rejected() {
