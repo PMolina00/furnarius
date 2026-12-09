@@ -1,14 +1,13 @@
 # 🐦 Furnarius
 
-[English](README.md) | **Español**
-
 > **Gestor y panel de control de servidores de juegos, ultraligero y multiarquitectura**, compilado como un único binario estático de Rust con una interfaz web Preact embebida.
 
+[English](README.md) | **Español**
+
 [![CI](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml/badge.svg)](https://github.com/PMolina00/furnarius/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/PMolina00/furnarius?sort=semver)](https://github.com/PMolina00/furnarius/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Rust Version](https://img.shields.io/badge/Rust-1.88%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
-[![Preact](https://img.shields.io/badge/Frontend-Preact%20%2B%20Vite%20%2B%20TS-673ab7.svg?logo=preact)](https://preactjs.com/)
-[![Docker API](https://img.shields.io/badge/Docker-Bollard%20(Zero%20CLI)-2496ed.svg?logo=docker)](https://github.com/fussybeaver/bollard)
+[![Rust Version](https://img.shields.io/badge/Rust-1.94%2B-orange.svg?logo=rust)](https://www.rust-lang.org/)
 [![Architecture](https://img.shields.io/badge/Arch-x86__64%20%7C%20AArch64-blue.svg)](#instalación)
 
 > [!WARNING]
@@ -134,7 +133,7 @@ Furnarius está en **pre-1.0** y aún no se recomienda para servidores expuestos
 
 ```mermaid
 flowchart LR
-    V01["v0.1<br/>Base ✅"] --> V02["v0.2<br/>Listo para publicar 🔒"]
+    V01["v0.1<br/>Base ✅"] --> V02["v0.2<br/>Primera versión pública ✅"]
     V02 --> V03["v0.3<br/>Operación diaria 🎮"]
     V03 --> V04["v0.4<br/>Instalación y releases 🚀"]
     V04 --> V05["v0.5<br/>Observabilidad y copias 📊"]
@@ -155,7 +154,7 @@ flowchart LR
 - [x] Consola de logs en vivo por WebSocket binario con reconexión.
 - [x] Panel con navegación lateral, tabla de servidores, estados, filtros, avisos, borrado seguro y diseño móvil.
 
-### 🔒 v0.2 — Listo para publicar *(bloqueante antes de recomendarlo)*
+### ✅ v0.2 — Primera versión pública
 
 - [x] `JWT_SECRET` obligatorio o generado al azar y guardado con `0600`; sin valor por defecto.
 - [x] Autorización por rol en cada endpoint de servidores.
@@ -166,7 +165,7 @@ flowchart LR
 - [x] Cabeceras de seguridad HTTP (CSP, `X-Content-Type-Options`, `Referrer-Policy`).
 - [x] Sustituir el `serde_yaml` obsoleto por una alternativa mantenida.
 - [x] Nombre definitivo del proyecto.
-- [ ] CI, Dependabot y auditorías de dependencias en verde.
+- [x] CI, Dependabot y auditorías de dependencias en verde.
 
 ### 🎮 v0.3 — Operación diaria
 
