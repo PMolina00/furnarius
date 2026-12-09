@@ -1,12 +1,15 @@
 [package]
 name = "furnarius"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Pablo E. Molina"]
 description = "Ultra-lightweight, multi-arch game server manager daemon"
 license = "Apache-2.0"
 repository = "https://github.com/PMolina00/furnarius"
 readme = "README.md"
+rust-version = "1.88"
+keywords = ["game-server", "docker", "control-panel", "self-hosted"]
+categories = ["command-line-utilities", "web-programming::http-server"]
 
 [dependencies]
 # Async Runtime

@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: Versión o commit / Version or commit
-      placeholder: v0.1.0 / a139eda
+      placeholder: v0.2.0 / a139eda
     validations:
       required: true
   - type: dropdown
