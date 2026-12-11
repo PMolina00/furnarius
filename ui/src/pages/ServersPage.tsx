@@ -81,7 +81,7 @@ export function ServersPage() {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [templateFilter, setTemplateFilter] = useState(ALL_TEMPLATES);
-  const searchRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
   useSlashShortcut(searchRef);
 
   const activeLocale = locale.value;
