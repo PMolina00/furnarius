@@ -1,13 +1,13 @@
-use bollard::container::{
-    AttachContainerOptions, Config, CreateContainerOptions, InspectContainerOptions, LogOutput,
-    LogsOptions, RemoveContainerOptions, RestartContainerOptions, StartContainerOptions,
-    StopContainerOptions, UpdateContainerOptions,
-};
-use bollard::image::CreateImageOptions;
+use bollard::container::LogOutput;
 use bollard::models::{
-    ContainerConfig, CreateImageInfo, EventMessage, HostConfig, PortBinding, PortMap,
+    ContainerConfig, ContainerCreateBody, ContainerUpdateBody, CreateImageInfo, EventMessage,
+    HostConfig, PortBinding, PortMap, SystemVersion,
 };
-use bollard::system::{EventsOptions, Version};
+use bollard::query_parameters::{
+    AttachContainerOptions, CreateContainerOptions, CreateImageOptions, EventsOptions,
+    InspectContainerOptions, InspectImageOptions, LogsOptions, RemoveContainerOptions,
+    RestartContainerOptions, StopContainerOptions,
+};
 use bollard::Docker;
 use futures_util::{stream, Stream, StreamExt};
 use std::collections::HashMap;
@@ -47,12 +47,12 @@ pub(crate) fn stop_request_timeout(timeout: StopTimeout) -> Duration {
 /// discipline (control characters acting as signals) and echo every command back into the log stream.
 fn game_container_config(
     image: &str,
-    exposed_ports: HashMap<String, HashMap<(), ()>>,
+    exposed_ports: Vec<String>,
     env: Vec<String>,
     host_config: HostConfig,
     stop_timeout: StopTimeout,
-) -> Config<String> {
-    Config {
+) -> ContainerCreateBody {
+    ContainerCreateBody {
         image: Some(image.to_string()),
         exposed_ports: Some(exposed_ports),
         env: Some(env),
@@ -133,13 +133,15 @@ where
 
 /// Docker `ExposedPorts` and `HostConfig.PortBindings`: each container port (`"{container}/{proto}"`) is
 /// forwarded from its host port on every IPv4 interface.
-pub(crate) fn port_config(ports: &[PublishedPort]) -> (HashMap<String, HashMap<(), ()>>, PortMap) {
-    let mut exposed_ports = HashMap::new();
+pub(crate) fn port_config(ports: &[PublishedPort]) -> (Vec<String>, PortMap) {
+    let mut exposed_ports = Vec::new();
     let mut port_bindings: PortMap = HashMap::new();
 
     for p in ports {
         let port_key = format!("{}/{}", p.container_port, p.protocol.as_str());
-        exposed_ports.insert(port_key.clone(), HashMap::new());
+        if !exposed_ports.contains(&port_key) {
+            exposed_ports.push(port_key.clone());
+        }
         port_bindings.insert(
             port_key,
             Some(vec![PortBinding {
@@ -216,7 +218,7 @@ impl DockerManager {
     }
 
     /// Verifies Docker daemon connectivity and retrieves engine version details.
-    pub async fn check_health(&self) -> Result<Version, AppError> {
+    pub async fn check_health(&self) -> Result<SystemVersion, AppError> {
         self.client()?.ping().await?;
         let version_info = self.client()?.version().await?;
         Ok(version_info)
@@ -241,7 +243,11 @@ impl DockerManager {
         image: &str,
         reference: &ImageReference,
     ) -> Result<(), AppError> {
-        match self.client()?.inspect_image(image).await {
+        match self
+            .client()?
+            .inspect_image(image, None::<InspectImageOptions>)
+            .await
+        {
             Ok(_) => {
                 info!(image = %image, "Docker image is already cached locally");
                 return Ok(());
@@ -257,8 +263,8 @@ impl DockerManager {
         info!(image = %image, "Image not found locally. Pulling from container registry...");
 
         let options = CreateImageOptions {
-            from_image: reference.repository.as_str(),
-            tag: reference.version.as_api_tag(),
+            from_image: Some(reference.repository.clone()),
+            tag: Some(reference.version.as_api_tag().to_string()),
             ..Default::default()
         };
         let stream = self.client()?.create_image(Some(options), None, None);
@@ -313,8 +319,8 @@ impl DockerManager {
         );
 
         let options = CreateContainerOptions {
-            name: config.name,
-            platform: None,
+            name: Some(config.name.to_string()),
+            ..Default::default()
         };
 
         let res = self
@@ -329,7 +335,7 @@ impl DockerManager {
     /// Starts a container.
     pub async fn start_container(&self, container_id_or_name: &str) -> Result<(), AppError> {
         self.client()?
-            .start_container(container_id_or_name, None::<StartContainerOptions<String>>)
+            .start_container(container_id_or_name, None)
             .await?;
         info!(container = %container_id_or_name, "Container started");
         Ok(())
@@ -342,7 +348,8 @@ impl DockerManager {
         timeout: StopTimeout,
     ) -> Result<(), AppError> {
         let options = StopContainerOptions {
-            t: i64::from(timeout.get()),
+            t: Some(i32::from(timeout.get())),
+            ..Default::default()
         };
         self.client()?
             .with_timeout(stop_request_timeout(timeout))
@@ -359,9 +366,8 @@ impl DockerManager {
         timeout: StopTimeout,
     ) -> Result<(), AppError> {
         let options = RestartContainerOptions {
-            t: isize::try_from(timeout.get()).map_err(|_| {
-                AppError::Internal("Stop timeout does not fit the Docker API".into())
-            })?,
+            t: Some(i32::from(timeout.get())),
+            ..Default::default()
         };
         self.client()?
             .with_timeout(stop_request_timeout(timeout))
@@ -419,12 +425,12 @@ impl DockerManager {
             return Ok(ContainerStdin::NotEnabled);
         }
 
-        let options = AttachContainerOptions::<String> {
-            stdin: Some(true),
-            stream: Some(true),
-            stdout: Some(false),
-            stderr: Some(false),
-            logs: Some(false),
+        let options = AttachContainerOptions {
+            stdin: true,
+            stream: true,
+            stdout: false,
+            stderr: false,
+            logs: false,
             detach_keys: None,
         };
         let attached = client.attach_container(container_id, Some(options)).await?;
@@ -461,13 +467,16 @@ impl DockerManager {
     ) -> impl Stream<Item = Result<EventMessage, bollard::errors::Error>> {
         match self.connected_client() {
             Ok(client) => client
-                .events(Some(EventsOptions::<&str> {
+                .events(Some(EventsOptions {
                     since: Some(since_unix_secs.to_string()),
                     until: None,
-                    filters: HashMap::from([
-                        ("type", vec!["container"]),
-                        ("event", FOLLOWED_EVENTS.to_vec()),
-                    ]),
+                    filters: Some(HashMap::from([
+                        ("type".to_string(), vec!["container".to_string()]),
+                        (
+                            "event".to_string(),
+                            FOLLOWED_EVENTS.iter().map(|e| (*e).to_string()).collect(),
+                        ),
+                    ])),
                 }))
                 .left_stream(),
             Err(err) => stream::once(std::future::ready(Err(err))).right_stream(),
@@ -479,7 +488,7 @@ impl DockerManager {
         &self,
         container_id_or_name: &str,
     ) -> impl Stream<Item = Result<LogOutput, bollard::errors::Error>> {
-        let options = LogsOptions::<String> {
+        let options = LogsOptions {
             follow: true,
             stdout: true,
             stderr: true,
@@ -518,18 +527,16 @@ pub(crate) fn remove_container_options(delete_volumes: bool) -> RemoveContainerO
 /// derives at creation) because Docker rejects a memory increase above the stored swap limit.
 pub(crate) fn resource_update_options(
     resources: ServerResources,
-) -> Result<UpdateContainerOptions<String>, AppError> {
+) -> Result<ContainerUpdateBody, AppError> {
     let memory = memory_mb_to_bytes(resources.memory_mb)?;
     let memory_swap = memory
         .checked_mul(2)
         .ok_or_else(|| AppError::BadRequest("Memory limit is too large".into()))?;
-    let cpu_shares = isize::try_from(resources.cpu_shares)
-        .map_err(|_| AppError::BadRequest("CPU shares are too large".into()))?;
 
-    Ok(UpdateContainerOptions {
+    Ok(ContainerUpdateBody {
         memory: Some(memory),
         memory_swap: Some(memory_swap),
-        cpu_shares: Some(cpu_shares),
+        cpu_shares: Some(i64::from(resources.cpu_shares)),
         ..Default::default()
     })
 }
@@ -607,7 +614,7 @@ mod tests {
     fn game_containers_open_stdin_without_a_tty() {
         let config = game_container_config(
             "img:1",
-            HashMap::new(),
+            Vec::new(),
             vec!["A=b".into()],
             HostConfig::default(),
             StopTimeout::try_from(120).unwrap(),
@@ -723,12 +730,12 @@ mod tests {
             .map(String::as_str)
             .collect();
         keys.sort_unstable();
-        assert_eq!(keys, ["CpuShares", "Memory", "MemorySwap", "RestartPolicy"]);
+        assert_eq!(keys, ["CpuShares", "Memory", "MemorySwap"]);
         assert_eq!(json["Memory"], 2_147_483_648_i64);
         assert_eq!(json["MemorySwap"], 4_294_967_296_i64);
         assert_eq!(json["CpuShares"], 512);
-        // A null policy leaves the container's current policy in place.
-        assert!(json["RestartPolicy"].is_null());
+        // No policy is sent, so the container's current policy stays in place.
+        assert!(json.get("RestartPolicy").is_none());
     }
 
     #[test]
@@ -790,7 +797,7 @@ mod tests {
             published(2467, 2457, PortProtocol::Udp),
         ]);
 
-        let exposed_keys: BTreeSet<&str> = exposed.keys().map(String::as_str).collect();
+        let exposed_keys: BTreeSet<&str> = exposed.iter().map(String::as_str).collect();
         assert_eq!(exposed_keys, BTreeSet::from(["2456/udp", "2457/udp"]));
         assert_eq!(
             bindings,
@@ -799,7 +806,7 @@ mod tests {
                 ("2457/udp".to_string(), bound_to("2467")),
             ])
         );
-        assert!(!exposed.contains_key("2466/udp"));
+        assert!(!exposed.iter().any(|port| port == "2466/udp"));
         assert!(!bindings.contains_key("2466/udp"));
     }
 
@@ -810,7 +817,7 @@ mod tests {
             published(28000, 27015, PortProtocol::Udp),
         ]);
 
-        let exposed_keys: BTreeSet<&str> = exposed.keys().map(String::as_str).collect();
+        let exposed_keys: BTreeSet<&str> = exposed.iter().map(String::as_str).collect();
         assert_eq!(exposed_keys, BTreeSet::from(["27015/tcp", "27015/udp"]));
         assert_eq!(
             bindings,
