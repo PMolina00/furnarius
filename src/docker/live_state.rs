@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use bollard::container::ListContainersOptions;
-use bollard::models::ContainerSummary;
+use bollard::models::{ContainerSummary, ContainerSummaryStateEnum};
+use bollard::query_parameters::ListContainersOptions;
 
 use super::DockerManager;
 use crate::error::AppError;
@@ -29,7 +29,7 @@ impl DockerManager {
 
         let options = ListContainersOptions {
             all: true,
-            filters: HashMap::from([("id".to_owned(), container_ids.to_vec())]),
+            filters: Some(HashMap::from([("id".to_owned(), container_ids.to_vec())])),
             ..Default::default()
         };
         let summaries = self.client()?.list_containers(Some(options)).await?;
@@ -45,10 +45,10 @@ pub(crate) fn live_states_from_summaries(
         .into_iter()
         .filter_map(|summary| {
             let id = summary.id?;
-            let status = match summary.state.as_deref() {
+            let status = match summary.state {
                 None => "unknown".to_owned(),
-                Some("") => "empty".to_owned(),
-                Some(state) => state.to_lowercase(),
+                Some(ContainerSummaryStateEnum::EMPTY) => "empty".to_owned(),
+                Some(state) => state.to_string(),
             };
             // Docker reports `State.Running` as true while a container is paused or restarting too.
             let running = matches!(status.as_str(), "running" | "paused" | "restarting");
@@ -64,7 +64,7 @@ mod tests {
     fn summary(id: Option<&str>, state: Option<&str>) -> ContainerSummary {
         ContainerSummary {
             id: id.map(str::to_owned),
-            state: state.map(str::to_owned),
+            state: state.map(|state| state.parse().expect("known Docker state")),
             ..Default::default()
         }
     }
@@ -95,8 +95,8 @@ mod tests {
     }
 
     #[test]
-    fn status_is_lowercased() {
-        let states = live_states_from_summaries(vec![summary(Some("c-1"), Some("Running"))]);
+    fn status_uses_dockers_lowercase_name() {
+        let states = live_states_from_summaries(vec![summary(Some("c-1"), Some("running"))]);
 
         assert_eq!(
             states["c-1"],
