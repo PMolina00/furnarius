@@ -213,8 +213,9 @@ export function GameStep({ templates, draft, errors, resolved, onTemplateChange,
             <Field key={key} htmlFor={deployFieldId(envField(key))} label={key} error={errors[envField(key)]} hint={variable.description}>
               <input
                 id={deployFieldId(envField(key))}
-                type={variable.secret ? 'password' : 'text'}
-                autoComplete={variable.secret ? 'new-password' : 'off'}
+                {...(variable.secret
+                  ? { type: 'password' as const, autoComplete: 'new-password' }
+                  : { type: 'text' as const, autoComplete: 'off' })}
                 value={draft.environment[key] ?? ''}
                 onInput={(event) => onEnvChange(key, event.currentTarget.value)}
                 className={inputClasses(Boolean(errors[envField(key)]))}
