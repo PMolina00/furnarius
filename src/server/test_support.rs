@@ -63,7 +63,7 @@ pub(crate) async fn test_state() -> (Arc<AppState>, TestDir) {
         arch: HostArch::current(),
         db,
         templates,
-        jwt_keys: JwtKeys::from_secret(TEST_JWT_SECRET),
+        jwt_keys: JwtKeys::from_secret(TEST_JWT_SECRET).unwrap(),
         console_tickets: ConsoleTickets::default(),
         login_limiter: LoginLimiter::default(),
         health: HealthCache::default(),

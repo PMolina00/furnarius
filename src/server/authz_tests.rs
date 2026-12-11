@@ -343,7 +343,7 @@ async fn legacy_token_role_claim_is_ignored() {
     let token = encode(
         &Header::default(),
         &legacy_claims,
-        &EncodingKey::from_secret(TEST_JWT_SECRET),
+        &EncodingKey::from_secret(TEST_JWT_SECRET).unwrap(),
     )
     .unwrap();
     let legacy = format!("Bearer {token}");
