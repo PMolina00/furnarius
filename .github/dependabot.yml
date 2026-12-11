@@ -16,6 +16,9 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     labels: ["dependencies", "ui"]
+    ignore:
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
     groups:
       ui-minor-and-patch:
         update-types: ["minor", "patch"]
