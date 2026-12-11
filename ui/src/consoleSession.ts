@@ -32,7 +32,7 @@ export function useConsoleSession(uuid: string | null, name: string, onEnded?: (
   const [attempt, setAttempt] = useState(0);
   const socketRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<(() => void) | null>(null);
-  const logRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
   const historyRef = useRef<string[]>([]);
   const historyIndexRef = useRef(-1);
