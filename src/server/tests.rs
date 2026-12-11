@@ -96,7 +96,7 @@ fn sign_claims(exp: i64, secret: &[u8]) -> String {
     encode(
         &Header::default(),
         &claims,
-        &EncodingKey::from_secret(secret),
+        &EncodingKey::from_secret(secret).unwrap(),
     )
     .unwrap()
 }
