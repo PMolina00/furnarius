@@ -180,13 +180,13 @@ mod tests {
 
     #[test]
     fn test_jwt_generation_and_validation() {
-        let secret = JwtKeys::from_secret(b"test_jwt_secret_key_123456789_abcdef");
+        let secret = JwtKeys::from_secret(b"test_jwt_secret_key_123456789_abcdef").unwrap();
         let token = generate_jwt(1, &secret).unwrap();
 
         let claims = verify_jwt(&token, &secret).unwrap();
         assert_eq!(claims.sub, 1);
 
-        let bad_secret = JwtKeys::from_secret(b"invalid_secret_key_invalid_secret_key");
+        let bad_secret = JwtKeys::from_secret(b"invalid_secret_key_invalid_secret_key").unwrap();
         assert!(verify_jwt(&token, &bad_secret).is_err());
     }
 
@@ -223,7 +223,7 @@ mod tests {
     /// The token must carry identity only; role and username come from the database on every request.
     #[test]
     fn generated_token_carries_only_subject_and_expiry() {
-        let keys = JwtKeys::from_secret(b"test_jwt_secret_key_123456789_abcdef");
+        let keys = JwtKeys::from_secret(b"test_jwt_secret_key_123456789_abcdef").unwrap();
         let token = generate_jwt(42, &keys).unwrap();
 
         let payload =
@@ -245,12 +245,12 @@ mod tests {
     #[test]
     fn token_with_malformed_or_missing_exp_is_rejected() {
         let secret = b"test_jwt_secret_key_123456789_abcdef";
-        let keys = JwtKeys::from_secret(secret);
+        let keys = JwtKeys::from_secret(secret).unwrap();
         let sign = |claims: serde_json::Value| {
             encode(
                 &Header::default(),
                 &claims,
-                &jsonwebtoken::EncodingKey::from_secret(secret),
+                &jsonwebtoken::EncodingKey::from_secret(secret).unwrap(),
             )
             .unwrap()
         };
