@@ -31,11 +31,13 @@ pub struct JwtKeys {
 }
 
 impl JwtKeys {
-    pub fn from_secret(secret: &[u8]) -> Self {
-        Self {
-            encoding: EncodingKey::from_secret(secret),
-            decoding: DecodingKey::from_secret(secret),
-        }
+    pub fn from_secret(secret: &[u8]) -> Result<Self, AppError> {
+        Ok(Self {
+            encoding: EncodingKey::from_secret(secret)
+                .map_err(|e| AppError::Config(format!("invalid JWT signing key: {e}")))?,
+            decoding: DecodingKey::from_secret(secret)
+                .map_err(|e| AppError::Config(format!("invalid JWT verification key: {e}")))?,
+        })
     }
 
     pub fn encoding_key(&self) -> &EncodingKey {
@@ -71,7 +73,7 @@ pub fn load_or_create_jwt_keys(
         }
         info!("Using JWT secret from the JWT_SECRET environment variable");
         // Raw bytes (not hex-decoded) so existing deployments keep their sessions valid.
-        return Ok(JwtKeys::from_secret(value.as_bytes()));
+        return JwtKeys::from_secret(value.as_bytes());
     }
 
     let secret = match read_secret_file(secret_file)? {
@@ -84,7 +86,7 @@ pub fn load_or_create_jwt_keys(
         },
     };
 
-    Ok(JwtKeys::from_secret(&secret))
+    JwtKeys::from_secret(&secret)
 }
 
 fn invalid_file_msg(secret_file: &Path) -> String {
@@ -269,7 +271,7 @@ mod tests {
         encode(
             &Header::default(),
             &claims,
-            &EncodingKey::from_secret(secret),
+            &EncodingKey::from_secret(secret).unwrap(),
         )
         .unwrap()
     }
